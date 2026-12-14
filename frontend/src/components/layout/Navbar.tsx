@@ -75,7 +75,11 @@ export function Navbar() {
       pathname.startsWith("/pricing");
 
     if (isPowerUser) {
-      if (isPracticeOrNormalTab || pathname === "/dashboard" || pathname === "/contests") {
+      if (
+        (isPracticeOrNormalTab && pathname !== "/problems/new") ||
+        pathname === "/dashboard" ||
+        pathname === "/contests"
+      ) {
         router.replace("/power-admin");
       }
     } else if (isCollegeAdminUser && isPracticeOrNormalTab) {

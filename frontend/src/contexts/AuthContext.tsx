@@ -178,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await apiClient<ApiResponse<AuthResponse>>("/api/v1/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password, rememberMe, loginAs }),
+      timeoutMs: 90000,
     });
 
     const loggedInUser = response.data.user;
@@ -210,6 +211,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const response = await apiClient<ApiResponse<AuthResponse>>("/api/v1/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
+      timeoutMs: 90000,
     });
 
     const registeredUser = response.data.user;

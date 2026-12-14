@@ -98,6 +98,12 @@ function filterFallbackProblems(
 
 export default function ProblemsPage() {
   const { user } = useAuth();
+  const isPowerUser = Boolean(
+    user &&
+      (user.isPowerUser ||
+        user.role === "POWER_USER" ||
+        user.email?.toLowerCase() === "hrishu22@gmail.com")
+  );
   const [problems, setProblems] = useState<ProblemSummary[]>(INITIAL_PROBLEMS);
   const [tags, setTags] = useState<TagDto[]>(INITIAL_TAGS);
   const [solvedSlugs, setSolvedSlugs] = useState<Set<string>>(new Set());
@@ -238,12 +244,14 @@ export default function ProblemsPage() {
           </div>
 
           <div className="flex items-center space-x-3">
-            <Link
-              href="/problems/new"
-              className="px-3.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5"
-            >
-              <span>+ Add Challenge</span>
-            </Link>
+            {isPowerUser && (
+              <Link
+                href="/problems/new"
+                className="px-3.5 py-2 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5"
+              >
+                <span>+ Add Challenge</span>
+              </Link>
+            )}
             <div className="flex items-center space-x-2 text-xs">
               {isSyncing ? (
                 <span className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-500 border border-amber-500/25 text-[11px] font-medium animate-pulse">

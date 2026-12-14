@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { useAuth } from "@/contexts/AuthContext";
 import { apiClient } from "@/lib/api-client";
 import {
   ArrowLeft,
@@ -24,6 +25,19 @@ interface ExampleInput {
 
 export default function CreateProblemPage() {
   const router = useRouter();
+  const { user, isLoading: authLoading } = useAuth();
+  const isPowerUser = Boolean(
+    user &&
+      (user.isPowerUser ||
+        user.role === "POWER_USER" ||
+        user.email?.toLowerCase() === "hrishu22@gmail.com")
+  );
+
+  useEffect(() => {
+    if (!authLoading && !isPowerUser) {
+      router.replace("/problems");
+    }
+  }, [authLoading, isPowerUser, router]);
 
   const [title, setTitle] = useState("");
   const [slug, setSlug] = useState("");
@@ -96,16 +110,32 @@ export default function CreateProblemPage() {
     }
   };
 
+  if (authLoading || !isPowerUser) {
+    return (
+      <AppShell>
+        <div className="max-w-xl mx-auto px-4 py-24 text-center">
+          <Loader2 className="h-8 w-8 animate-spin text-brand-500 mx-auto mb-3" />
+          <p className="text-sm font-semibold text-foreground">
+            Verifying Power User authorization...
+          </p>
+          <p className="text-xs text-slate-400 mt-1">
+            Adding new challenges is restricted exclusively to the Katasphere Platform Power User.
+          </p>
+        </div>
+      </AppShell>
+    );
+  }
+
   return (
     <AppShell>
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 w-full space-y-8">
         <div>
           <Link
-            href="/problems"
+            href="/power-admin"
             className="text-xs text-slate-500 hover:text-foreground inline-flex items-center space-x-1 mb-3"
           >
             <ArrowLeft className="h-3 w-3" />
-            <span>Back to Problem Catalog</span>
+            <span>Back to Power User Command Center</span>
           </Link>
           <div className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-brand-500/10 text-brand-500 border border-brand-500/20 text-xs font-semibold mb-2">
             <Sparkles className="h-3 w-3" />

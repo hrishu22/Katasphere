@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
@@ -31,11 +31,22 @@ function LoginForm() {
   const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [slowStartNotice, setSlowStartNotice] = useState(false);
+
+  // Pre-warm backend on mount so Render free-tier instances wake up before user submits login
+  useEffect(() => {
+    fetch(`${getApiBaseUrl()}/api/v1/health`, { method: "GET", cache: "no-store" }).catch(() => {});
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
+    setSlowStartNotice(false);
+
+    const slowTimer = setTimeout(() => {
+      setSlowStartNotice(true);
+    }, 4500);
 
     try {
       const loggedInUser = await login(email, password, rememberMe);
@@ -77,6 +88,8 @@ function LoginForm() {
     } catch (err: any) {
       setError(err?.message || "Failed to sign in. Please verify your credentials.");
     } finally {
+      clearTimeout(slowTimer);
+      setSlowStartNotice(false);
       setLoading(false);
     }
   };
@@ -173,7 +186,7 @@ function LoginForm() {
           {loading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Signing in...</span>
+              <span>{slowStartNotice ? "Waking up server... please wait..." : "Signing in..."}</span>
             </>
           ) : (
             <span>Sign In</span>

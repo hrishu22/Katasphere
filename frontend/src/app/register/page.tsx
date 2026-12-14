@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCollegeSuggestions } from "@/lib/contest-api";
+import { getApiBaseUrl } from "@/lib/api-client";
 import { CollegeSuggestionDto } from "@/types/contest";
 import { AppShell } from "@/components/layout/AppShell";
 import {
@@ -59,6 +60,8 @@ function RegisterForm() {
   const [collegeSuggestions, setCollegeSuggestions] = useState<CollegeSuggestionDto[]>([]);
 
   useEffect(() => {
+    // Pre-warm backend (useful on Render free-tier cold starts) while user fills the form
+    fetch(`${getApiBaseUrl()}/api/v1/health`, { method: "GET", cache: "no-store" }).catch(() => {});
     getCollegeSuggestions()
       .then(setCollegeSuggestions)
       .catch(() => {});
@@ -181,36 +184,35 @@ function RegisterForm() {
         </p>
       </div>
 
-      {/* Interactive Registration Prompts:
-          1. "Are you a student? Register / Log in here"
-          2. "Want to create contest?"
-          Plus option to switch back to Normal User */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {/* Clear 3-Option Account Type Switcher (Normal User / College Student / College Admin) */}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => {
               setError(null);
-              setAccountType(accountType === "COLLEGE_STUDENT" ? "USER" : "COLLEGE_STUDENT");
+              setAccountType("USER");
             }}
-            className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
-              accountType === "COLLEGE_STUDENT"
-                ? "bg-brand-500/15 border-brand-500 text-foreground shadow-sm"
+            className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 ${
+              accountType === "USER"
+                ? "bg-emerald-500/15 border-emerald-500 text-foreground shadow-sm ring-1 ring-emerald-500/40"
                 : "bg-background hover:bg-surface-subtle border-surface-border text-slate-300"
             }`}
           >
-            <GraduationCap
-              className={`h-4 w-4 shrink-0 mt-0.5 ${
-                accountType === "COLLEGE_STUDENT" ? "text-brand-400" : "text-slate-400"
+            <div className="flex items-center gap-1.5">
+              <User
+                className={`h-4 w-4 shrink-0 ${
+                  accountType === "USER" ? "text-emerald-400" : "text-slate-400"
+                }`}
+              />
+              <span className="text-xs font-bold text-foreground">Normal User</span>
+            </div>
+            <div
+              className={`text-[10px] font-semibold ${
+                accountType === "USER" ? "text-emerald-400" : "text-slate-400"
               }`}
-            />
-            <div>
-              <div className="text-xs font-bold text-foreground">
-                Are you a student?
-              </div>
-              <div className="text-[11px] text-brand-400 font-semibold">
-                {accountType === "COLLEGE_STUDENT" ? "✓ Student Registration Active" : "Register / Log in here →"}
-              </div>
+            >
+              {accountType === "USER" ? "✓ Selected" : "Practice & Interview Prep"}
             </div>
           </button>
 
@@ -218,50 +220,73 @@ function RegisterForm() {
             type="button"
             onClick={() => {
               setError(null);
-              setAccountType(accountType === "COLLEGE_ADMIN" ? "USER" : "COLLEGE_ADMIN");
+              setAccountType("COLLEGE_STUDENT");
             }}
-            className={`p-3 rounded-xl border text-left transition flex items-start gap-2.5 ${
-              accountType === "COLLEGE_ADMIN"
-                ? "bg-purple-500/15 border-purple-500 text-foreground shadow-sm"
+            className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 ${
+              accountType === "COLLEGE_STUDENT"
+                ? "bg-brand-500/15 border-brand-500 text-foreground shadow-sm ring-1 ring-brand-500/40"
                 : "bg-background hover:bg-surface-subtle border-surface-border text-slate-300"
             }`}
           >
-            <Building2
-              className={`h-4 w-4 shrink-0 mt-0.5 ${
+            <div className="flex items-center gap-1.5">
+              <GraduationCap
+                className={`h-4 w-4 shrink-0 ${
+                  accountType === "COLLEGE_STUDENT" ? "text-brand-400" : "text-slate-400"
+                }`}
+              />
+              <span className="text-xs font-bold text-foreground">College Student</span>
+            </div>
+            <div
+              className={`text-[10px] font-semibold ${
+                accountType === "COLLEGE_STUDENT" ? "text-brand-400" : "text-slate-400"
+              }`}
+            >
+              {accountType === "COLLEGE_STUDENT" ? "✓ Selected" : "Attend College Contests"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setAccountType("COLLEGE_ADMIN");
+            }}
+            className={`p-3 rounded-xl border text-left transition flex flex-col gap-1 ${
+              accountType === "COLLEGE_ADMIN"
+                ? "bg-purple-500/15 border-purple-500 text-foreground shadow-sm ring-1 ring-purple-500/40"
+                : "bg-background hover:bg-surface-subtle border-surface-border text-slate-300"
+            }`}
+          >
+            <div className="flex items-center gap-1.5">
+              <Building2
+                className={`h-4 w-4 shrink-0 ${
+                  accountType === "COLLEGE_ADMIN" ? "text-purple-400" : "text-slate-400"
+                }`}
+              />
+              <span className="text-xs font-bold text-foreground">Register College</span>
+            </div>
+            <div
+              className={`text-[10px] font-semibold ${
                 accountType === "COLLEGE_ADMIN" ? "text-purple-400" : "text-slate-400"
               }`}
-            />
-            <div>
-              <div className="text-xs font-bold text-foreground">
-                Want to create contest?
-              </div>
-              <div className="text-[11px] text-purple-400 font-semibold">
-                {accountType === "COLLEGE_ADMIN" ? "✓ College Admin Active" : "Register your college →"}
-              </div>
+            >
+              {accountType === "COLLEGE_ADMIN" ? "✓ Selected" : "Create Contests"}
             </div>
           </button>
         </div>
 
         {accountType !== "USER" && (
-          <div className="flex items-center justify-between px-1 text-[11px] text-slate-400">
-            <span>
-              Selected Role:{" "}
-              <strong className="text-foreground">
-                {accountType === "COLLEGE_STUDENT" ? "College Student" : "College Admin"}
-              </strong>
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setError(null);
-                setAccountType("USER");
-              }}
-              className="text-slate-400 hover:text-foreground inline-flex items-center gap-1 underline"
-            >
-              <User className="h-3 w-3" />
-              <span>Switch to Normal User registration</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setAccountType("USER");
+            }}
+            className="w-full py-2 px-3 rounded-lg bg-surface-subtle hover:bg-surface-border border border-surface-border text-xs font-semibold text-foreground transition flex items-center justify-center gap-1.5"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 text-emerald-400" />
+            <span>Back to Normal User Registration Form</span>
+          </button>
         )}
       </div>
 
