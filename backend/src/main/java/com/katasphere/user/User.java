@@ -24,6 +24,13 @@ public class User {
     @Column(nullable = false)
     private String role = "USER";
 
+    /** True only when the user has explicitly purchased Katasphere Pro / Premium. */
+    @Column(name = "is_premium", nullable = false)
+    private boolean isPremium = false;
+
+    @Column(name = "premium_purchased_at")
+    private Instant premiumPurchasedAt;
+
     /** College the student is affiliated with (nullable for practice-only users). */
     @Column(name = "college_id")
     private UUID collegeId;
@@ -68,6 +75,12 @@ public class User {
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+
+    public boolean isPremium() { return isPremium; }
+    public void setPremium(boolean premium) { isPremium = premium; }
+
+    public Instant getPremiumPurchasedAt() { return premiumPurchasedAt; }
+    public void setPremiumPurchasedAt(Instant premiumPurchasedAt) { this.premiumPurchasedAt = premiumPurchasedAt; }
 
     public UUID getCollegeId() { return collegeId; }
     public void setCollegeId(UUID collegeId) { this.collegeId = collegeId; }

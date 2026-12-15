@@ -1,33 +1,52 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   Play,
   Pause,
+  SkipBack,
+  SkipForward,
   RotateCcw,
-  ChevronLeft,
-  ChevronRight,
-  Sparkles,
+  Cpu,
+  Code2,
   X,
-  Maximize2,
-  Minimize2,
   Clock,
   Database,
-  Sliders,
   CheckCircle2,
-  Info,
-  HelpCircle,
-  Hash,
-  Layers,
-  ArrowDown,
-  ArrowUp,
-  Cpu,
+  AlertCircle,
+  Loader2,
+  Terminal,
+  Sparkles,
+  RefreshCw,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
-import {
-  generateExecutionTrace,
-  TraceFrame,
-  AlgorithmAnalysis,
-} from "./algorithm-tracer";
+import { apiClient, ApiResponse } from "@/lib/api-client";
+import { analyzeComplexity } from "./algorithm-tracer";
+
+export interface BackendTraceStep {
+  stepIndex: number;
+  lineNumber: number;
+  codeLine: string;
+  event: "CALL" | "LINE" | "RETURN" | "ERROR" | string;
+  description: string;
+  variables: Record<string, any>;
+  changedVariables: string[];
+  returnValue: any;
+  stdout?: string;
+}
+
+export interface BackendTraceResponse {
+  tracedFromUserCode: boolean;
+  executionMode: string;
+  language: string;
+  codeLines: string[];
+  actualOutput: string;
+  userStdout: string;
+  runtimeMs: number;
+  error: string | null;
+  steps: BackendTraceStep[];
+}
 
 export interface AlgorithmVisualizerProps {
   problemSlug: string;
@@ -40,9 +59,115 @@ export interface AlgorithmVisualizerProps {
     expectedOutput: string;
     explanation?: string;
   }[];
-  onClose: () => void;
+  onClose?: () => void;
   isMaximized?: boolean;
   onToggleMaximize?: () => void;
+}
+
+const POINTER_NAMES = new Set([
+  "i",
+  "j",
+  "k",
+  "l",
+  "r",
+  "left",
+  "right",
+  "mid",
+  "low",
+  "high",
+  "lo",
+  "hi",
+  "slow",
+  "fast",
+  "start",
+  "end",
+  "idx",
+  "index",
+  "pos",
+  "p",
+  "q",
+  "ptr",
+  "p1",
+  "p2",
+  "cur",
+  "curr",
+]);
+
+const POINTER_COLORS = [
+  "bg-brand-500 text-white",
+  "bg-amber-500 text-white",
+  "bg-emerald-500 text-white",
+  "bg-purple-500 text-white",
+  "bg-rose-500 text-white",
+  "bg-cyan-500 text-white",
+];
+
+function isPlainObject(val: any): val is Record<string, any> {
+  return val !== null && typeof val === "object" && !Array.isArray(val);
+}
+
+function formatScalarValue(val: any): string {
+  if (val === null) return "null";
+  if (val === undefined) return "undefined";
+  if (typeof val === "string") return `"${val}"`;
+  if (typeof val === "object") {
+    try {
+      const s = JSON.stringify(val);
+      return s.length > 60 ? s.slice(0, 57) + "..." : s;
+    } catch {
+      return String(val);
+    }
+  }
+  return String(val);
+}
+
+function buildOfflineUserCodeFallback(code: string, language: string, rawInput: string): BackendTraceResponse {
+  const codeLines = (code || "").replace(/\r\n/g, "\n").split("\n");
+  const vars: Record<string, any> = {};
+  if (rawInput) {
+    rawInput.split(/,\s*(?=[a-zA-Z_][a-zA-Z0-9_]*\s*=)/).forEach((part) => {
+      const eq = part.indexOf("=");
+      if (eq > 0) {
+        const k = part.slice(0, eq).trim();
+        const v = part.slice(eq + 1).trim();
+        try {
+          vars[k] = JSON.parse(v.replace(/'/g, '"'));
+        } catch {
+          vars[k] = v;
+        }
+      }
+    });
+  }
+
+  const steps: BackendTraceStep[] = [];
+  codeLines.forEach((line, idx) => {
+    const t = line.trim();
+    if (!t || t.startsWith("//") || t.startsWith("#") || t === "{" || t === "}") return;
+    if (steps.length >= 25) return;
+    steps.push({
+      stepIndex: steps.length,
+      lineNumber: idx + 1,
+      codeLine: line,
+      event: steps.length === 0 ? "CALL" : t.startsWith("return") ? "RETURN" : "LINE",
+      description: `Executing line ${idx + 1}: ${t}`,
+      variables: vars,
+      changedVariables: [],
+      returnValue: null,
+      stdout: "",
+    });
+  });
+
+  return {
+    tracedFromUserCode: true,
+    executionMode: "OFFLINE_CODE_WALKTHROUGH",
+    language,
+    codeLines,
+    actualOutput: "",
+    userStdout: "",
+    runtimeMs: 0,
+    error: null,
+    steps,
+  };
 }
 
 export function AlgorithmVisualizer({
@@ -52,668 +177,743 @@ export function AlgorithmVisualizer({
   language,
   examples = [],
   onClose,
-  isMaximized = false,
+  isMaximized,
   onToggleMaximize,
 }: AlgorithmVisualizerProps) {
-  // Input selection state
+  const initialInput = examples[0]?.input || "";
   const [selectedExampleIdx, setSelectedExampleIdx] = useState<number>(0);
-  const [customInput, setCustomInput] = useState<string>("");
-  const [isCustomMode, setIsCustomMode] = useState<boolean>(false);
+  const [customInput, setCustomInput] = useState<string>(initialInput);
+  const [activeInput, setActiveInput] = useState<string>(initialInput);
 
-  // Playback state
-  const [currentStep, setCurrentStep] = useState<number>(0);
+  const [traceData, setTraceData] = useState<BackendTraceResponse | null>(null);
+  const [loadingTrace, setLoadingTrace] = useState<boolean>(true);
+  const [traceError, setTraceError] = useState<string | null>(null);
+
+  const [currentStepIdx, setCurrentStepIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1); // 0.5x, 1x, 1.5x, 2x
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const [playbackSpeedMs, setPlaybackSpeedMs] = useState<number>(750);
+  const [activeTab, setActiveTab] = useState<"trace" | "complexity">("trace");
 
-  // Determine current raw input string
-  const activeInput = useMemo(() => {
-    if (isCustomMode && customInput.trim()) {
-      return customInput;
-    }
-    if (examples && examples.length > 0) {
-      const ex = examples[selectedExampleIdx] || examples[0];
-      return ex.input || "";
-    }
-    return "nums = [2,7,11,15], target = 9";
-  }, [isCustomMode, customInput, selectedExampleIdx, examples]);
+  const activeLineRef = useRef<HTMLDivElement | null>(null);
 
-  // Generate trace frames
-  const traceResult = useMemo(() => {
-    return generateExecutionTrace(problemSlug, code, activeInput, language);
-  }, [problemSlug, code, activeInput, language]);
+  const complexity = useMemo(
+    () => analyzeComplexity(code, problemSlug),
+    [code, problemSlug]
+  );
 
-  const frames = traceResult.frames || [];
-  const analysis: AlgorithmAnalysis = traceResult.analysis;
-  const totalFrames = frames.length;
-
-  // Clamp current step if frames length changes
+  // Sync example list changes if examples arrive asynchronously
   useEffect(() => {
-    setCurrentStep(0);
-    setIsPlaying(false);
-  }, [activeInput, problemSlug]);
+    if (!activeInput && examples.length > 0 && examples[0]?.input) {
+      setCustomInput(examples[0].input);
+      setActiveInput(examples[0].input);
+      setSelectedExampleIdx(0);
+    }
+  }, [examples, activeInput]);
 
-  // Current frame
-  const currentFrame: TraceFrame | undefined = frames[currentStep];
+  const fetchUserCodeTrace = useCallback(
+    async (inputToRun: string) => {
+      setLoadingTrace(true);
+      setTraceError(null);
+      setIsPlaying(false);
+      setCurrentStepIdx(0);
 
-  // Auto-play timer
-  useEffect(() => {
-    if (isPlaying) {
-      const delayMs = Math.max(500, Math.floor(1400 / playbackSpeed));
-      timerRef.current = setTimeout(() => {
-        if (currentStep < totalFrames - 1) {
-          setCurrentStep((prev) => prev + 1);
+      try {
+        const res = await apiClient<ApiResponse<BackendTraceResponse>>("/api/v1/submissions/trace", {
+          method: "POST",
+          body: JSON.stringify({
+            code,
+            language: language.toUpperCase(),
+            input: inputToRun,
+            problemSlug,
+          }),
+          timeoutMs: 25000,
+        });
+
+        if (res?.data) {
+          setTraceData(res.data);
+          if (res.data.error) {
+            setTraceError(res.data.error);
+          }
         } else {
-          setIsPlaying(false);
+          setTraceData(buildOfflineUserCodeFallback(code, language, inputToRun));
         }
-      }, delayMs);
-    }
-
-    return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
+      } catch (err: any) {
+        setTraceError(err?.message || "Live execution trace unavailable — showing code walkthrough.");
+        setTraceData(buildOfflineUserCodeFallback(code, language, inputToRun));
+      } finally {
+        setLoadingTrace(false);
       }
+    },
+    [code, language, problemSlug]
+  );
+
+  // Trigger live trace of the user's submitted code whenever code, language, or activeInput changes
+  useEffect(() => {
+    if (!code || !code.trim()) return;
+    fetchUserCodeTrace(activeInput);
+  }, [code, language, activeInput, fetchUserCodeTrace]);
+
+  const steps = traceData?.steps || [];
+  const totalSteps = steps.length;
+  const currentStep: BackendTraceStep | null = steps[currentStepIdx] || steps[0] || null;
+  const codeLines = useMemo(
+    () =>
+      traceData?.codeLines && traceData.codeLines.length > 0
+        ? traceData.codeLines
+        : (code || "").replace(/\r\n/g, "\n").split("\n"),
+    [traceData?.codeLines, code]
+  );
+
+  // Scroll active line into view inside the submitted code pane
+  useEffect(() => {
+    if (activeLineRef.current) {
+      activeLineRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [currentStep?.lineNumber]);
+
+  // Playback timer
+  useEffect(() => {
+    if (!isPlaying || totalSteps <= 1) return;
+    const timer = setInterval(() => {
+      setCurrentStepIdx((prev) => {
+        if (prev >= totalSteps - 1) {
+          setIsPlaying(false);
+          return prev;
+        }
+        return prev + 1;
+      });
+    }, playbackSpeedMs);
+    return () => clearInterval(timer);
+  }, [isPlaying, totalSteps, playbackSpeedMs]);
+
+  const handleSelectExample = (idx: number) => {
+    setSelectedExampleIdx(idx);
+    const inp = examples[idx]?.input || "";
+    setCustomInput(inp);
+    setActiveInput(inp);
+  };
+
+  const handleRunCustomTrace = (e: React.FormEvent) => {
+    e.preventDefault();
+    setSelectedExampleIdx(-1);
+    setActiveInput(customInput);
+    if (customInput === activeInput) {
+      fetchUserCodeTrace(customInput);
+    }
+  };
+
+  // Categorize live runtime variables from the user's submitted code into Arrays, Maps/Objects, and Scalars
+  const { arrayEntries, mapEntries, scalarEntries, integerPointers } = useMemo(() => {
+    const vars = currentStep?.variables || {};
+    const arrays: [string, any[]][] = [];
+    const maps: [string, Record<string, any>][] = [];
+    const scalars: [string, any][] = [];
+    const pointers: { name: string; index: number; color: string }[] = [];
+
+    let ptrColorIdx = 0;
+    Object.entries(vars).forEach(([k, v]) => {
+      if (Array.isArray(v)) {
+        arrays.push([k, v]);
+      } else if (isPlainObject(v)) {
+        maps.push([k, v]);
+      } else {
+        scalars.push([k, v]);
+        if (
+          typeof v === "number" &&
+          Number.isInteger(v) &&
+          v >= 0 &&
+          (POINTER_NAMES.has(k.toLowerCase()) || k.toLowerCase().endsWith("idx") || k.toLowerCase().endsWith("index"))
+        ) {
+          pointers.push({
+            name: k,
+            index: v,
+            color: POINTER_COLORS[ptrColorIdx++ % POINTER_COLORS.length],
+          });
+        }
+      }
+    });
+
+    return {
+      arrayEntries: arrays,
+      mapEntries: maps,
+      scalarEntries: scalars,
+      integerPointers: pointers,
     };
-  }, [isPlaying, currentStep, totalFrames, playbackSpeed]);
+  }, [currentStep]);
 
-  const handlePlayPause = () => {
-    if (currentStep >= totalFrames - 1) {
-      // Loop back to start if finished
-      setCurrentStep(0);
-      setIsPlaying(true);
-    } else {
-      setIsPlaying(!isPlaying);
-    }
-  };
+  const changedSet = useMemo(
+    () => new Set(currentStep?.changedVariables || []),
+    [currentStep?.changedVariables]
+  );
 
-  const handleNext = () => {
-    setIsPlaying(false);
-    if (currentStep < totalFrames - 1) {
-      setCurrentStep((prev) => prev + 1);
-    }
-  };
-
-  const handlePrev = () => {
-    setIsPlaying(false);
-    if (currentStep > 0) {
-      setCurrentStep((prev) => prev - 1);
-    }
-  };
-
-  const handleReset = () => {
-    setIsPlaying(false);
-    setCurrentStep(0);
-  };
-
-  // Phase badge styling
-  const phaseBadge = useMemo(() => {
-    const phase = currentFrame?.phase || "init";
-    switch (phase) {
-      case "init":
-        return { label: "INITIALIZATION", bg: "bg-blue-500/10 text-blue-500 border-blue-500/30" };
-      case "check":
-        return { label: "EVALUATE", bg: "bg-amber-500/10 text-amber-500 border-amber-500/30" };
-      case "update":
-        return { label: "STATE UPDATE", bg: "bg-purple-500/10 text-purple-500 border-purple-500/30" };
-      case "found":
-        return { label: "MATCH FOUND", bg: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" };
-      case "done":
-        return { label: "TERMINATED", bg: "bg-slate-500/10 text-slate-400 border-slate-500/30" };
-      default:
-        return { label: "ITERATION", bg: "bg-brand-500/10 text-brand-500 border-brand-500/30" };
-    }
-  }, [currentFrame?.phase]);
+  const selectedExpectedOutput =
+    selectedExampleIdx >= 0 && examples[selectedExampleIdx]
+      ? examples[selectedExampleIdx].expectedOutput
+      : null;
 
   return (
-    <div className="flex flex-col h-full bg-surface border border-surface-border rounded-xl shadow-lg overflow-hidden select-none">
-      {/* 1. Header Toolbar */}
-      <div className="flex items-center justify-between px-3 py-2 border-b border-surface-border bg-surface-subtle shrink-0">
-        <div className="flex items-center space-x-2">
-          <div className="p-1 rounded-md bg-gradient-to-tr from-brand-500 to-amber-500 text-white shadow-xs">
+    <div className="flex flex-col h-full bg-surface text-foreground rounded-xl border border-surface-border overflow-hidden select-none">
+      {/* Top Toolbar: Mode Switcher + Input Selector */}
+      <div className="px-3.5 py-2.5 border-b border-surface-border bg-surface-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 text-[11px] font-bold">
             <Sparkles className="h-3.5 w-3.5" />
-          </div>
-          <span className="font-bold text-xs text-foreground tracking-tight flex items-center gap-1.5">
-            Algorithm Visualizer
-            <span className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-400 font-semibold border border-brand-500/20">
-              Interactive
-            </span>
+            <span>Your Submitted {language} Code Trace</span>
           </span>
+
+          {traceData && !loadingTrace && (
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+              {totalSteps} steps &bull; {traceData.runtimeMs}ms
+            </span>
+          )}
         </div>
 
-        {/* Test Case & Custom Input Switcher */}
-        <div className="flex items-center space-x-1.5 text-xs">
-          <div className="flex items-center space-x-0.5 p-0.5 bg-surface rounded-lg border border-surface-border text-[11px]">
-            {examples.map((ex, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => {
-                  setIsCustomMode(false);
-                  setSelectedExampleIdx(idx);
-                }}
-                className={`px-2 py-0.5 rounded transition ${
-                  !isCustomMode && selectedExampleIdx === idx
-                    ? "bg-brand-600 text-white font-semibold shadow-xs"
-                    : "text-slate-500 hover:text-foreground"
-                }`}
-                title={`Run trace on Example ${ex.position}`}
-              >
-                Ex {ex.position}
-              </button>
-            ))}
+        <div className="flex items-center gap-1.5">
+          <div className="flex items-center p-0.5 rounded-lg bg-background border border-surface-border text-[11px] font-bold">
             <button
               type="button"
-              onClick={() => {
-                if (!isCustomMode) {
-                  setCustomInput(activeInput);
-                }
-                setIsCustomMode(!isCustomMode);
-              }}
-              className={`px-2 py-0.5 rounded transition ${
-                isCustomMode
-                  ? "bg-amber-600 text-white font-semibold shadow-xs"
+              onClick={() => setActiveTab("trace")}
+              className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                activeTab === "trace"
+                  ? "bg-brand-600 text-white"
                   : "text-slate-500 hover:text-foreground"
               }`}
-              title="Test custom testcase input"
             >
-              Custom
+              <Cpu className="h-3.5 w-3.5" />
+              <span>Execution Trace</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("complexity")}
+              className={`px-2.5 py-1 rounded-md transition flex items-center gap-1 ${
+                activeTab === "complexity"
+                  ? "bg-brand-600 text-white"
+                  : "text-slate-500 hover:text-foreground"
+              }`}
+            >
+              <Clock className="h-3.5 w-3.5" />
+              <span>Complexity</span>
             </button>
           </div>
 
-          {/* Maximize / Minimize toggle */}
           {onToggleMaximize && (
             <button
               type="button"
               onClick={onToggleMaximize}
-              className="p-1 rounded text-slate-400 hover:text-foreground hover:bg-surface transition"
-              title={isMaximized ? "Restore split layout" : "Expand visualizer to full pane"}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-foreground hover:bg-surface transition"
+              aria-label={isMaximized ? "Restore visualizer size" : "Maximize visualizer"}
+              title={isMaximized ? "Restore size" : "Maximize"}
             >
-              {isMaximized ? (
-                <Minimize2 className="h-3.5 w-3.5" />
-              ) : (
-                <Maximize2 className="h-3.5 w-3.5" />
-              )}
+              {isMaximized ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
           )}
 
-          {/* Close button */}
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded text-slate-400 hover:text-rose-500 hover:bg-surface transition"
-            title="Close visualizer panel"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+          {onClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-foreground hover:bg-surface transition"
+              aria-label="Close visualizer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Custom Input Drawer (if open) */}
-      {isCustomMode && (
-        <div className="p-2.5 bg-surface-subtle border-b border-surface-border flex items-center gap-2 text-xs">
-          <span className="font-mono text-slate-400 shrink-0">Input:</span>
+      {/* Test Case Selector + Custom Input Bar */}
+      <form
+        onSubmit={handleRunCustomTrace}
+        className="px-3.5 py-2 border-b border-surface-border bg-background/60 flex flex-wrap items-center gap-2 shrink-0"
+      >
+        <div className="flex items-center gap-1 flex-wrap">
+          {examples.map((ex, idx) => (
+            <button
+              key={ex.position ?? idx}
+              type="button"
+              onClick={() => handleSelectExample(idx)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border transition ${
+                selectedExampleIdx === idx
+                  ? "bg-brand-500/15 border-brand-500/50 text-brand-400"
+                  : "bg-surface border-surface-border text-slate-500 hover:text-foreground"
+              }`}
+            >
+              Case {idx + 1}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 min-w-[200px] flex items-center gap-1.5">
           <input
             type="text"
             value={customInput}
             onChange={(e) => setCustomInput(e.target.value)}
-            placeholder="e.g. nums = [3, 2, 4], target = 6"
-            className="flex-1 px-2.5 py-1 rounded bg-surface border border-surface-border text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
+            placeholder="Custom input e.g. nums = [3,2,4], target = 6"
+            className="flex-1 px-2.5 py-1 rounded-md bg-surface border border-surface-border text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
           />
           <button
-            type="button"
-            onClick={() => {
-              setCurrentStep(0);
-              setIsPlaying(false);
-            }}
-            className="px-2.5 py-1 rounded bg-brand-600 hover:bg-brand-500 text-white font-semibold transition shrink-0"
+            type="submit"
+            disabled={loadingTrace}
+            className="px-3 py-1 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-[11px] font-bold transition flex items-center gap-1 disabled:opacity-50 shrink-0"
           >
-            Update Trace
+            {loadingTrace ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3 w-3" />
+            )}
+            <span>Trace My Code</span>
           </button>
         </div>
-      )}
+      </form>
 
-      {/* 2. Main Visualizer Content Area */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3">
-        {/* Step Narrative Card */}
-        {currentFrame ? (
-          <div className="p-3 rounded-xl bg-gradient-to-br from-surface to-surface-subtle border border-surface-border space-y-2 shadow-xs">
-            <div className="flex items-center justify-between text-xs">
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${phaseBadge.bg}`}
-              >
-                {phaseBadge.label}
-              </span>
-              <span className="font-mono text-[11px] text-slate-400">
-                Step {currentStep + 1} of {totalFrames}
-              </span>
+      {activeTab === "complexity" ? (
+        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-emerald-500" />
+                  Estimated Time Complexity
+                </span>
+                <span className="font-mono font-extrabold text-sm px-2.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  {complexity.timeComplexity}
+                </span>
+              </div>
+              <div className="text-sm font-bold text-foreground">{complexity.timeComplexityName}</div>
+              <p className="text-xs text-slate-400 leading-relaxed">{complexity.timeExplanation}</p>
             </div>
 
-            <h4 className="font-bold text-sm text-foreground tracking-tight">
-              {currentFrame.title}
-            </h4>
-
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              {currentFrame.explanation}
-            </p>
-
-            {currentFrame.codeLine && (
-              <div className="pt-1">
-                <div className="text-[10px] uppercase font-mono tracking-wider text-slate-400 mb-0.5">
-                  Code Action
-                </div>
-                <div className="font-mono text-xs px-2.5 py-1.5 rounded-lg bg-surface-subtle border border-surface-border text-emerald-600 dark:text-emerald-400 overflow-x-auto whitespace-pre">
-                  {currentFrame.codeLine}
-                </div>
+            <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-400 flex items-center gap-1.5">
+                  <Database className="h-4 w-4 text-purple-500" />
+                  Estimated Space Complexity
+                </span>
+                <span className="font-mono font-extrabold text-sm px-2.5 py-0.5 rounded bg-purple-500/15 text-purple-400 border border-purple-500/30">
+                  {complexity.spaceComplexity}
+                </span>
               </div>
-            )}
+              <div className="text-sm font-bold text-foreground">{complexity.spaceComplexityName}</div>
+              <p className="text-xs text-slate-400 leading-relaxed">{complexity.spaceExplanation}</p>
+            </div>
           </div>
-        ) : (
-          <div className="p-6 text-center text-xs text-slate-400">
-            No trace available for current input.
-          </div>
-        )}
 
-        {/* 3. Data Structure Visualizations */}
-        {currentFrame && (
-          <div className="space-y-3">
-            {/* Array Visualizations */}
-            {currentFrame.arrays && currentFrame.arrays.length > 0 && (
-              <div className="space-y-2">
-                {currentFrame.arrays.map((arr, arrIdx) => (
-                  <div
-                    key={arrIdx}
-                    className="p-3 rounded-xl bg-surface-subtle border border-surface-border space-y-2"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <Layers className="h-3.5 w-3.5 text-brand-500" />
-                        {arr.name} [{arr.elements.length}]
+          <div className="p-4 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Detected Implementation Pattern ({problemTitle})
+            </h4>
+            <p className="text-xs text-foreground">
+              Approach: <strong>{complexity.approach}</strong> &bull; Executed Steps on Current Input:{" "}
+              <strong className="font-mono">{totalSteps}</strong>
+            </p>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Main Split Body: Left = User's Exact Submitted Code | Right = Live Memory & Data Structures */}
+          <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-surface-border overflow-hidden">
+            {/* LEFT PANE: User's Submitted Code with Active Executing Line Highlight */}
+            <div className="flex flex-col min-h-0 bg-slate-950 text-slate-200 overflow-hidden">
+              <div className="px-3.5 py-2 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between text-[11px] shrink-0">
+                <span className="font-bold text-slate-300 flex items-center gap-1.5">
+                  <Code2 className="h-3.5 w-3.5 text-brand-400" />
+                  <span>Your Submitted Code ({language})</span>
+                </span>
+                {currentStep && (
+                  <span className="px-2 py-0.5 rounded bg-brand-500/20 text-brand-300 font-mono text-[10px] font-bold">
+                    Line {currentStep.lineNumber} &bull; {currentStep.event}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-auto p-2 font-mono text-xs leading-relaxed">
+                {codeLines.map((lineText, idx) => {
+                  const lineNo = idx + 1;
+                  const isActive = currentStep?.lineNumber === lineNo;
+                  return (
+                    <div
+                      key={lineNo}
+                      ref={isActive ? activeLineRef : undefined}
+                      className={`flex items-start px-2 py-0.5 rounded transition-colors ${
+                        isActive
+                          ? currentStep?.event === "RETURN"
+                            ? "bg-emerald-500/25 border-l-2 border-emerald-400 text-white font-semibold"
+                            : "bg-brand-500/25 border-l-2 border-brand-400 text-white font-semibold"
+                          : "border-l-2 border-transparent text-slate-400 hover:bg-slate-900/60"
+                      }`}
+                    >
+                      <span
+                        className={`w-8 shrink-0 text-right pr-3 select-none ${
+                          isActive ? "text-brand-300 font-bold" : "text-slate-600"
+                        }`}
+                      >
+                        {lineNo}
                       </span>
-                      {arr.pointers.length > 0 && (
-                        <div className="flex flex-wrap gap-1 text-[11px]">
-                          {arr.pointers.map((ptr, pIdx) => (
-                            <span
-                              key={pIdx}
-                              className="px-1.5 py-0.2 rounded font-mono font-medium border"
-                              style={{
-                                color: ptr.color || "#f59e0b",
-                                borderColor: `${ptr.color || "#f59e0b"}40`,
-                                backgroundColor: `${ptr.color || "#f59e0b"}15`,
-                              }}
-                            >
-                              {ptr.label}
-                            </span>
-                          ))}
-                        </div>
+                      <pre className="whitespace-pre-wrap break-all flex-1 m-0">{lineText || " "}</pre>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Active Step Narration Footer */}
+              {currentStep && (
+                <div className="px-3.5 py-2.5 border-t border-slate-800 bg-slate-900/95 text-xs shrink-0 space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-brand-400">
+                      Step {currentStepIdx + 1} of {totalSteps}
+                    </span>
+                    {currentStep.changedVariables.length > 0 && (
+                      <span className="text-[10px] font-mono text-emerald-400">
+                        Changed: {currentStep.changedVariables.join(", ")}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-slate-200 font-medium leading-snug">{currentStep.description}</p>
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT PANE: Real Runtime Data Structures, Arrays, Maps, Variables & Output */}
+            <div className="flex flex-col min-h-0 bg-surface overflow-y-auto p-4 space-y-4">
+              {loadingTrace ? (
+                <div className="flex-1 flex flex-col items-center justify-center py-12 text-center space-y-3">
+                  <Loader2 className="h-8 w-8 animate-spin text-brand-500" />
+                  <div>
+                    <p className="text-sm font-bold text-foreground">
+                      Executing &amp; Tracing Your Submitted {language} Code...
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Capturing line-by-line execution steps and live variable memory states
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {traceError && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2 text-xs text-amber-500">
+                      <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                      <span>{traceError}</span>
+                    </div>
+                  )}
+
+                  {/* Actual Return Output Summary */}
+                  {traceData?.actualOutput && (
+                    <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                        <span className="font-semibold text-foreground">Your Code Output:</span>
+                        <code className="px-2 py-0.5 rounded bg-background border border-emerald-500/30 font-mono font-bold text-emerald-500">
+                          {traceData.actualOutput}
+                        </code>
+                      </div>
+                      {selectedExpectedOutput && (
+                        <span className="text-[11px] text-slate-400 font-mono">
+                          Expected: <strong className="text-foreground">{selectedExpectedOutput}</strong>
+                        </span>
                       )}
                     </div>
+                  )}
 
-                    {/* Array Cells Row */}
-                    <div className="overflow-x-auto py-2 flex items-center justify-start gap-1.5">
-                      {arr.elements.map((el, elIdx) => {
-                        const activePtrs = arr.pointers.filter((p) => p.index === elIdx);
-                        const isMatch = el.state === "matched";
-                        const isActive = el.state === "active";
-                        const isPivot = el.state === "pivot";
-                        const isVisited = el.state === "visited";
+                  {/* Return Value Callout on RETURN step */}
+                  {currentStep?.event === "RETURN" &&
+                    (currentStep.returnValue !== null && currentStep.returnValue !== undefined) && (
+                      <div className="p-3 rounded-xl bg-brand-500/15 border border-brand-500/40 text-xs flex items-center justify-between">
+                        <span className="font-bold text-brand-400 uppercase tracking-wider text-[11px]">
+                          Returning Value
+                        </span>
+                        <code className="font-mono font-extrabold text-sm text-foreground">
+                          {JSON.stringify(currentStep.returnValue)}
+                        </code>
+                      </div>
+                    )}
 
-                        let cellStyle =
-                          "border-surface-border bg-surface text-foreground";
-                        if (isMatch) {
-                          cellStyle =
-                            "border-emerald-500 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 ring-2 ring-emerald-500/30 font-bold scale-105";
-                        } else if (isActive) {
-                          cellStyle =
-                            "border-amber-500 bg-amber-500/15 text-amber-600 dark:text-amber-400 ring-2 ring-amber-500/30 font-bold scale-105";
-                        } else if (isPivot) {
-                          cellStyle =
-                            "border-purple-500 bg-purple-500/15 text-purple-600 dark:text-purple-400 ring-2 ring-purple-500/30 font-bold";
-                        } else if (isVisited) {
-                          cellStyle =
-                            "border-surface-border/60 bg-surface/50 text-slate-400 opacity-75";
-                        }
-
+                  {/* Live Arrays & Pointers */}
+                  {arrayEntries.length > 0 && (
+                    <div className="space-y-3">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Arrays &amp; Lists in Memory
+                      </h4>
+                      {arrayEntries.map(([varName, arr]) => {
+                        const isChanged = changedSet.has(varName);
                         return (
                           <div
-                            key={elIdx}
-                            className="flex flex-col items-center shrink-0 min-w-[42px] transition-all duration-150"
+                            key={varName}
+                            className={`p-3 rounded-xl border transition ${
+                              isChanged
+                                ? "bg-emerald-500/5 border-emerald-500/40"
+                                : "bg-surface-subtle border-surface-border"
+                            }`}
                           >
-                            {/* Top Pointer Arrow */}
-                            <div className="h-4 flex items-center justify-center">
-                              {activePtrs.length > 0 && (
-                                <ArrowDown
-                                  className="h-3.5 w-3.5 animate-bounce"
-                                  style={{ color: activePtrs[0].color || "#f59e0b" }}
-                                />
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-mono text-xs font-bold text-foreground">
+                                {varName}{" "}
+                                <span className="text-[10px] font-normal text-slate-400">
+                                  (len={arr.length})
+                                </span>
+                              </span>
+                              {isChanged && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold">
+                                  UPDATED
+                                </span>
                               )}
                             </div>
 
-                            {/* Array Value Box */}
-                            <div
-                              className={`w-11 h-11 rounded-lg border flex items-center justify-center font-mono text-xs shadow-xs transition-transform ${cellStyle}`}
-                            >
-                              {el.value}
-                            </div>
-
-                            {/* Bottom Index Label */}
-                            <span className="text-[10px] font-mono text-slate-400 mt-1">
-                              [{elIdx}]
-                            </span>
+                            {arr.length === 0 ? (
+                              <div className="text-xs font-mono text-slate-400 italic">[ ] (empty)</div>
+                            ) : (
+                              <div className="flex flex-wrap gap-2 pt-1">
+                                {arr.slice(0, 24).map((cell, idx) => {
+                                  const matchingPtrs = integerPointers.filter((p) => p.index === idx);
+                                  const hasPtr = matchingPtrs.length > 0;
+                                  return (
+                                    <div key={idx} className="flex flex-col items-center gap-1">
+                                      <div className="min-h-[18px] flex items-center gap-0.5">
+                                        {matchingPtrs.map((p) => (
+                                          <span
+                                            key={p.name}
+                                            className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-bold shadow-xs ${p.color}`}
+                                          >
+                                            {p.name}
+                                          </span>
+                                        ))}
+                                      </div>
+                                      <div
+                                        className={`min-w-[40px] px-2.5 py-2 rounded-lg border font-mono text-xs font-bold text-center transition ${
+                                          hasPtr
+                                            ? "bg-brand-500/15 border-brand-500 text-foreground ring-1 ring-brand-500/40"
+                                            : "bg-background border-surface-border text-foreground"
+                                        }`}
+                                      >
+                                        {typeof cell === "object" ? JSON.stringify(cell) : String(cell)}
+                                      </div>
+                                      <span className="text-[10px] font-mono text-slate-400">{idx}</span>
+                                    </div>
+                                  );
+                                })}
+                                {arr.length > 24 && (
+                                  <span className="self-center text-xs text-slate-400 font-mono">
+                                    ...+{arr.length - 24} more
+                                  </span>
+                                )}
+                              </div>
+                            )}
                           </div>
                         );
                       })}
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
+                  )}
 
-            {/* Hash Map Visualizer */}
-            {currentFrame.maps && currentFrame.maps.length > 0 && (
-              <div className="space-y-2">
-                {currentFrame.maps.map((m, mIdx) => (
-                  <div
-                    key={mIdx}
-                    className="p-3 rounded-xl bg-surface-subtle border border-surface-border space-y-2"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <Hash className="h-3.5 w-3.5 text-amber-500" />
-                        {m.name} ({m.entries.length} {m.entries.length === 1 ? "entry" : "entries"})
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        O(1) average lookup
-                      </span>
-                    </div>
-
-                    {m.entries.length === 0 ? (
-                      <div className="p-2.5 rounded-lg border border-dashed border-surface-border text-center text-slate-400 text-xs font-mono">
-                        Hash Map is currently empty
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                        {m.entries.map((entry, eIdx) => {
-                          const isMatched = entry.state === "matched";
-                          const isActive = entry.state === "active";
-                          return (
-                            <div
-                              key={eIdx}
-                              className={`p-1.5 px-2.5 rounded-lg border font-mono text-xs flex items-center justify-between transition ${
-                                isMatched
-                                  ? "bg-emerald-500/15 border-emerald-500 text-emerald-600 dark:text-emerald-400 font-bold ring-2 ring-emerald-500/20"
-                                  : isActive
-                                  ? "bg-amber-500/15 border-amber-500 text-amber-600 dark:text-amber-400 font-bold ring-2 ring-amber-500/20"
-                                  : "bg-surface border-surface-border text-foreground"
-                              }`}
-                            >
-                              <span className="text-slate-500 dark:text-slate-400">
-                                {entry.key}
+                  {/* Live HashMaps / Dictionaries / Objects */}
+                  {mapEntries.length > 0 && (
+                    <div className="space-y-2.5">
+                      <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        HashMaps / Dictionaries
+                      </h4>
+                      {mapEntries.map(([varName, obj]) => {
+                        const entries = Object.entries(obj);
+                        const isChanged = changedSet.has(varName);
+                        return (
+                          <div
+                            key={varName}
+                            className={`p-3 rounded-xl border ${
+                              isChanged
+                                ? "bg-emerald-500/5 border-emerald-500/40"
+                                : "bg-surface-subtle border-surface-border"
+                            }`}
+                          >
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="font-mono text-xs font-bold text-foreground">
+                                {varName}{" "}
+                                <span className="text-[10px] font-normal text-slate-400">
+                                  ({entries.length} entries)
+                                </span>
                               </span>
-                              <span className="text-slate-400 font-normal">➔</span>
-                              <span className="font-semibold">{entry.value}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Stack Visualizer */}
-            {currentFrame.stacks && currentFrame.stacks.length > 0 && (
-              <div className="space-y-2">
-                {currentFrame.stacks.map((stk, sIdx) => (
-                  <div
-                    key={sIdx}
-                    className="p-3 rounded-xl bg-surface-subtle border border-surface-border space-y-2"
-                  >
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                        <Database className="h-3.5 w-3.5 text-blue-500" />
-                        {stk.name} (LIFO Stack)
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">
-                        Top element at right
-                      </span>
-                    </div>
-
-                    {stk.items.length === 0 ? (
-                      <div className="p-2.5 rounded-lg border border-dashed border-surface-border text-center text-slate-400 text-xs font-mono">
-                        Stack is currently empty
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-1.5 overflow-x-auto py-1">
-                        {stk.items.map((item, itmIdx) => {
-                          const isTop = itmIdx === stk.items.length - 1;
-                          return (
-                            <div
-                              key={itmIdx}
-                              className={`px-3 py-1.5 rounded-md border font-mono text-xs flex items-center gap-1.5 ${
-                                isTop
-                                  ? "bg-blue-500/15 border-blue-500 text-blue-600 dark:text-blue-400 font-bold ring-1 ring-blue-500/30"
-                                  : "bg-surface border-surface-border text-foreground"
-                              }`}
-                            >
-                              <span>{item.value}</span>
-                              {isTop && (
-                                <span className="text-[10px] text-blue-500 uppercase tracking-tighter">
-                                  TOP
+                              {isChanged && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-bold">
+                                  UPDATED
                                 </span>
                               )}
                             </div>
+                            {entries.length === 0 ? (
+                              <div className="text-xs font-mono text-slate-400 italic">{"{ }"} (empty)</div>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {entries.map(([k, v]) => (
+                                  <div
+                                    key={k}
+                                    className="px-2.5 py-1 rounded-lg bg-background border border-surface-border font-mono text-xs flex items-center gap-1.5"
+                                  >
+                                    <span className="text-amber-500 font-bold">{k}</span>
+                                    <span className="text-slate-500">&rarr;</span>
+                                    <span className="text-emerald-500 font-bold">
+                                      {formatScalarValue(v)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Scalar Variables Watch Table */}
+                  <div className="space-y-2">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Local Variables &amp; Pointers
+                    </h4>
+                    {scalarEntries.length === 0 ? (
+                      <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border text-xs text-slate-500">
+                        {arrayEntries.length === 0 && mapEntries.length === 0
+                          ? "Step forward to watch local variables appear as your code executes."
+                          : "No additional scalar local variables at this line."}
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {scalarEntries.map(([k, v]) => {
+                          const isChanged = changedSet.has(k);
+                          return (
+                            <div
+                              key={k}
+                              className={`p-2.5 rounded-xl border transition ${
+                                isChanged
+                                  ? "bg-emerald-500/10 border-emerald-500/50 shadow-xs"
+                                  : "bg-surface-subtle border-surface-border"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between">
+                                <span className="font-mono text-[11px] font-semibold text-slate-400 truncate">
+                                  {k}
+                                </span>
+                                {isChanged && (
+                                  <span className="h-2 w-2 rounded-full bg-emerald-400 shrink-0" />
+                                )}
+                              </div>
+                              <div className="font-mono text-sm font-extrabold text-foreground mt-0.5 truncate">
+                                {formatScalarValue(v)}
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
                     )}
                   </div>
-                ))}
-              </div>
-            )}
 
-            {/* Variables Watch List */}
-            {currentFrame.variables &&
-              Object.keys(currentFrame.variables).length > 0 && (
-                <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border space-y-2">
-                  <div className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                    <Sliders className="h-3.5 w-3.5 text-purple-500" />
-                    Live Variable Monitor
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-xs font-mono">
-                    {Object.entries(currentFrame.variables).map(([k, v], vIdx) => (
-                      <div
-                        key={vIdx}
-                        className="px-2 py-1 rounded bg-surface border border-surface-border flex items-center justify-between"
-                      >
-                        <span className="text-slate-500 dark:text-slate-400 truncate mr-1">
-                          {k}
-                        </span>
-                        <span className="font-bold text-brand-600 dark:text-brand-400 shrink-0">
-                          {String(v)}
-                        </span>
+                  {/* Stdout Console (if any) */}
+                  {(currentStep?.stdout || traceData?.userStdout) && (
+                    <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <Terminal className="h-3 w-3 text-emerald-400" />
+                        <span>Console Output (stdout)</span>
                       </div>
-                    ))}
-                  </div>
-                </div>
+                      <pre className="text-xs font-mono text-emerald-300 whitespace-pre-wrap m-0">
+                        {currentStep?.stdout || traceData?.userStdout}
+                      </pre>
+                    </div>
+                  )}
+                </>
               )}
+            </div>
           </div>
-        )}
 
-        {/* 4. Time & Space Complexity Cards */}
-        {analysis && (
-          <div className="p-3 rounded-xl bg-surface-subtle border border-surface-border space-y-2.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-xs text-foreground flex items-center gap-1.5">
-                <Cpu className="h-3.5 w-3.5 text-brand-500" />
-                Complexity Analysis
-              </span>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-500 font-semibold border border-brand-500/20">
-                {analysis.approach}
+          {/* Bottom Playback Scrubber Bar */}
+          <div className="px-4 py-2.5 border-t border-surface-border bg-surface-subtle flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setCurrentStepIdx(0);
+                }}
+                disabled={currentStepIdx === 0 || totalSteps === 0}
+                className="p-1.5 rounded-lg bg-surface border border-surface-border hover:bg-surface-muted disabled:opacity-40 transition"
+                title="Reset to start"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setCurrentStepIdx((prev) => Math.max(0, prev - 1));
+                }}
+                disabled={currentStepIdx === 0 || totalSteps === 0}
+                className="p-1.5 rounded-lg bg-surface border border-surface-border hover:bg-surface-muted disabled:opacity-40 transition"
+                title="Previous step"
+              >
+                <SkipBack className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (currentStepIdx >= totalSteps - 1) {
+                    setCurrentStepIdx(0);
+                  }
+                  setIsPlaying((prev) => !prev);
+                }}
+                disabled={totalSteps <= 1}
+                className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition flex items-center gap-1.5 disabled:opacity-40"
+              >
+                {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                <span>{isPlaying ? "Pause" : "Play"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsPlaying(false);
+                  setCurrentStepIdx((prev) => Math.min(totalSteps - 1, prev + 1));
+                }}
+                disabled={currentStepIdx >= totalSteps - 1 || totalSteps === 0}
+                className="p-1.5 rounded-lg bg-surface border border-surface-border hover:bg-surface-muted disabled:opacity-40 transition"
+                title="Next step"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex-1 min-w-[140px] flex items-center gap-2">
+              <input
+                type="range"
+                min={0}
+                max={Math.max(0, totalSteps - 1)}
+                value={Math.min(currentStepIdx, Math.max(0, totalSteps - 1))}
+                onChange={(e) => {
+                  setIsPlaying(false);
+                  setCurrentStepIdx(Number(e.target.value));
+                }}
+                disabled={totalSteps <= 1}
+                className="flex-1 accent-brand-500 cursor-pointer"
+              />
+              <span className="text-[11px] font-mono text-slate-400 shrink-0 w-16 text-right">
+                {totalSteps > 0 ? `${currentStepIdx + 1} / ${totalSteps}` : "0 / 0"}
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-              {/* Time Complexity Card */}
-              <div className="p-2.5 rounded-lg bg-surface border border-surface-border space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 text-[11px]">
-                    <Clock className="h-3 w-3 text-emerald-500" />
-                    Time Complexity
-                  </span>
-                  <span className="font-mono font-extrabold text-xs px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                    {analysis.timeComplexity}
-                  </span>
-                </div>
-                <div className="text-[11px] font-semibold text-foreground">
-                  {analysis.timeComplexityName}
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  {analysis.timeExplanation}
-                </p>
-              </div>
-
-              {/* Space Complexity Card */}
-              <div className="p-2.5 rounded-lg bg-surface border border-surface-border space-y-1">
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500 dark:text-slate-400 flex items-center gap-1 text-[11px]">
-                    <Database className="h-3 w-3 text-purple-500" />
-                    Space Complexity
-                  </span>
-                  <span className="font-mono font-extrabold text-xs px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20">
-                    {analysis.spaceComplexity}
-                  </span>
-                </div>
-                <div className="text-[11px] font-semibold text-foreground">
-                  {analysis.spaceComplexityName}
-                </div>
-                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
-                  {analysis.spaceExplanation}
-                </p>
-              </div>
-            </div>
-
-            {/* Key Insights List */}
-            {analysis.keyInsights && analysis.keyInsights.length > 0 && (
-              <div className="pt-1 space-y-1">
-                {analysis.keyInsights.map((insight, inIdx) => (
-                  <div
-                    key={inIdx}
-                    className="flex items-start gap-1.5 text-[11px] text-slate-600 dark:text-slate-400"
-                  >
-                    <CheckCircle2 className="h-3 w-3 text-brand-500 shrink-0 mt-0.5" />
-                    <span>{insight}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* 5. Playback Scrub & Control Bar (Sticky Bottom) */}
-      <div className="border-t border-surface-border bg-surface-subtle p-3 space-y-2 shrink-0">
-        {/* Step Scrubber Slider */}
-        <div className="flex items-center space-x-2">
-          <span className="font-mono text-[10px] text-slate-400 w-7">
-            {currentStep + 1}
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(totalFrames - 1, 0)}
-            value={currentStep}
-            onChange={(e) => {
-              setIsPlaying(false);
-              setCurrentStep(Number(e.target.value));
-            }}
-            className="flex-1 h-1.5 bg-surface-border rounded-lg appearance-none cursor-pointer accent-brand-600"
-          />
-          <span className="font-mono text-[10px] text-slate-400 w-7 text-right">
-            {totalFrames}
-          </span>
-        </div>
-
-        {/* Buttons Row */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-1">
-            {/* Reset */}
-            <button
-              type="button"
-              onClick={handleReset}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-foreground hover:bg-surface border border-surface-border transition"
-              title="Reset execution to step 1"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-
-            {/* Prev Step */}
-            <button
-              type="button"
-              onClick={handlePrev}
-              disabled={currentStep === 0}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-foreground hover:bg-surface border border-surface-border disabled:opacity-40 transition"
-              title="Previous execution step"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-
-            {/* Play / Pause */}
-            <button
-              type="button"
-              onClick={handlePlayPause}
-              className="px-3.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs shadow-xs transition flex items-center space-x-1.5"
-              title={isPlaying ? "Pause playback" : "Play step-by-step execution"}
-            >
-              {isPlaying ? (
-                <>
-                  <Pause className="h-3.5 w-3.5 fill-white" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-3.5 w-3.5 fill-white" />
-                  <span>{currentStep >= totalFrames - 1 ? "Replay" : "Play"}</span>
-                </>
-              )}
-            </button>
-
-            {/* Next Step */}
-            <button
-              type="button"
-              onClick={handleNext}
-              disabled={currentStep >= totalFrames - 1}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-foreground hover:bg-surface border border-surface-border disabled:opacity-40 transition"
-              title="Next execution step"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-
-          {/* Speed Selector */}
-          <div className="flex items-center space-x-1">
-            <span className="text-[10px] font-mono text-slate-400 hidden sm:inline">
-              Speed:
-            </span>
-            <div className="flex items-center space-x-0.5 p-0.5 bg-surface rounded-lg border border-surface-border text-[10px] font-mono">
-              {[0.5, 1, 1.5, 2].map((spd) => (
+            <div className="flex items-center gap-1 text-[11px]">
+              {[
+                { label: "0.5x", ms: 1400 },
+                { label: "1x", ms: 750 },
+                { label: "2x", ms: 380 },
+                { label: "3x", ms: 180 },
+              ].map((s) => (
                 <button
-                  key={spd}
+                  key={s.label}
                   type="button"
-                  onClick={() => setPlaybackSpeed(spd)}
-                  className={`px-1.5 py-0.5 rounded transition ${
-                    playbackSpeed === spd
-                      ? "bg-brand-600 text-white font-bold"
-                      : "text-slate-500 hover:text-foreground"
+                  onClick={() => setPlaybackSpeedMs(s.ms)}
+                  className={`px-2 py-1 rounded font-mono font-bold transition ${
+                    playbackSpeedMs === s.ms
+                      ? "bg-brand-600 text-white"
+                      : "bg-surface border border-surface-border text-slate-400 hover:text-foreground"
                   }`}
                 >
-                  {spd}x
+                  {s.label}
                 </button>
               ))}
             </div>
           </div>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

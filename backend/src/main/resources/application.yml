@@ -20,6 +20,21 @@ spring:
     multipart:
       max-file-size: 1MB
       max-request-size: 1MB
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: true
+          starttls:
+            enable: true
+            required: true
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 server:
   port: ${PORT:8080}
@@ -61,3 +76,10 @@ katasphere:
     url: ${JUDGE0_API_URL:https://judge0-ce.p.rapidapi.com}
     api-key: ${JUDGE0_API_KEY:}
     api-host: ${JUDGE0_API_HOST:judge0-ce.p.rapidapi.com}
+  mail:
+    from: ${MAIL_FROM:${MAIL_USERNAME:no-reply@katasphere.io}}
+    resend-api-key: ${RESEND_API_KEY:}
+  auth:
+    supabase-url: ${SUPABASE_URL:${NEXT_PUBLIC_SUPABASE_URL:https://sryqhvyyhgzkzxjexwlm.supabase.co}}
+    supabase-anon-key: ${SUPABASE_ANON_KEY:${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:}}
+    google-client-id: ${GOOGLE_CLIENT_ID:}

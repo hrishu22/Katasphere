@@ -56,7 +56,7 @@ export function Navbar() {
         user.email?.toLowerCase() === "hrishu22@gmail.com")
   );
   const isPremiumUser = Boolean(
-    user && !isPowerUser && (user.isPremium || user.role === "PREMIUM" || user.role === "ADMIN")
+    user && !isPowerUser && (user.isPremium === true || user.role === "PREMIUM")
   );
   const isCollegeAdminUser = Boolean(
     user && !isPowerUser && (user.isCollegeAdmin || user.role === "COLLEGE_ADMIN" || user.role === "ADMIN")

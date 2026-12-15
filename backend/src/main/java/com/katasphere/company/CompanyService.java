@@ -86,7 +86,7 @@ public class CompanyService {
         );
 
         boolean isUserPremium = user != null &&
-            ("PREMIUM".equalsIgnoreCase(user.getRole()) || "ADMIN".equalsIgnoreCase(user.getRole()));
+            (user.isPremium() || "PREMIUM".equalsIgnoreCase(user.getRole()));
 
         List<CompanyProblemDto> problemDtos = new ArrayList<>();
         int previewUnlockedCount = 2; // Allow free users to preview first 2 questions

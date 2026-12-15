@@ -92,7 +92,7 @@ function CompaniesContent() {
   const initialCompany = searchParams.get("company") || "google";
 
   const { user, isLoading: authLoading, upgradeToPremium, togglePremium } = useAuth();
-  const isUserPremium = Boolean(user && (user.isPremium || user.role === "PREMIUM" || user.role === "ADMIN"));
+  const isUserPremium = Boolean(user && (user.isPremium === true || user.role === "PREMIUM"));
 
   const [companies, setCompanies] = useState<CompanySummary[]>(INITIAL_COMPANIES);
   const [selectedSlug, setSelectedSlug] = useState<string>(initialCompany);

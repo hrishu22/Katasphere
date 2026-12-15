@@ -77,7 +77,11 @@ public class UserController {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        user.setRole("PREMIUM");
+        user.setPremium(true);
+        user.setPremiumPurchasedAt(java.time.Instant.now());
+        if ("USER".equalsIgnoreCase(user.getRole())) {
+            user.setRole("PREMIUM");
+        }
         user = userRepository.save(user);
 
         return ResponseEntity.ok(ApiResponse.ok("Successfully upgraded to Katasphere Pro / Premium!", UserDto.fromEntity(user)));
@@ -94,10 +98,19 @@ public class UserController {
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new IllegalArgumentException("User not found"));
 
-        if ("PREMIUM".equalsIgnoreCase(user.getRole())) {
-            user.setRole("USER");
+        boolean currentlyPremium = user.isPremium() || "PREMIUM".equalsIgnoreCase(user.getRole());
+        if (currentlyPremium) {
+            user.setPremium(false);
+            user.setPremiumPurchasedAt(null);
+            if ("PREMIUM".equalsIgnoreCase(user.getRole())) {
+                user.setRole(user.getCollegeId() != null ? "COLLEGE_STUDENT" : "USER");
+            }
         } else {
-            user.setRole("PREMIUM");
+            user.setPremium(true);
+            user.setPremiumPurchasedAt(java.time.Instant.now());
+            if ("USER".equalsIgnoreCase(user.getRole())) {
+                user.setRole("PREMIUM");
+            }
         }
         user = userRepository.save(user);
 

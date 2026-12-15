@@ -278,6 +278,8 @@ export function ProblemWorkspace({ slug, initialProblem }: ProblemWorkspaceProps
   // Post-Submission Success Dialog & Visualization Modal state
   const [showSubmissionSuccessModal, setShowSubmissionSuccessModal] = useState<boolean>(false);
   const [showSubmissionVisualizerModal, setShowSubmissionVisualizerModal] = useState<boolean>(false);
+  const [submittedCodeSnapshot, setSubmittedCodeSnapshot] = useState<string>("");
+  const [submittedLanguageSnapshot, setSubmittedLanguageSnapshot] = useState<string>("JAVA");
 
   // Dragging event listeners for editor vs visualizer split
   useEffect(() => {
@@ -462,6 +464,8 @@ export function ProblemWorkspace({ slug, initialProblem }: ProblemWorkspaceProps
 
       if (res && res.data) {
         setSubmissionResult(res.data);
+        setSubmittedCodeSnapshot(code);
+        setSubmittedLanguageSnapshot(selectedLanguage);
         // When all test cases pass, trigger celebration success dialog
         if (
           res.data.verdict === "ACCEPTED" ||
@@ -1606,8 +1610,8 @@ export function ProblemWorkspace({ slug, initialProblem }: ProblemWorkspaceProps
         isOpen={showSubmissionVisualizerModal}
         problemSlug={problem.slug}
         problemTitle={problem.title}
-        code={code}
-        language={selectedLanguage}
+        code={submittedCodeSnapshot || code}
+        language={submittedLanguageSnapshot || selectedLanguage}
         examples={problem.examples || []}
         onClose={() => setShowSubmissionVisualizerModal(false)}
       />

@@ -21,13 +21,36 @@ import java.util.UUID;
 public class AuthController {
 
     private final AuthService authService;
+    private final OtpService otpService;
     private final AuthRateLimiter rateLimiter;
     private final TokenProvider tokenProvider;
 
-    public AuthController(AuthService authService, AuthRateLimiter rateLimiter, TokenProvider tokenProvider) {
+    public AuthController(
+        AuthService authService,
+        OtpService otpService,
+        AuthRateLimiter rateLimiter,
+        TokenProvider tokenProvider
+    ) {
         this.authService = authService;
+        this.otpService = otpService;
         this.rateLimiter = rateLimiter;
         this.tokenProvider = tokenProvider;
+    }
+
+    @PostMapping("/otp/send")
+    public ResponseEntity<ApiResponse<AuthDtos.SendOtpResponse>> sendOtp(
+        @Valid @RequestBody AuthDtos.SendOtpRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        String clientIp = resolveClientIp(httpRequest);
+        if (!rateLimiter.tryAcquireOtp(clientIp)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(
+                ApiResponse.error("Too many OTP requests. Please wait a minute before requesting another code.")
+            );
+        }
+
+        AuthDtos.SendOtpResponse response = otpService.sendOtp(request.email(), request.purpose());
+        return ResponseEntity.ok(ApiResponse.ok("Verification OTP generated", response));
     }
 
     @PostMapping("/register")
@@ -68,6 +91,48 @@ public class AuthController {
 
         return ResponseEntity.ok(
             ApiResponse.ok("Login successful", new AuthResponse(user, "Authenticated successfully", token))
+        );
+    }
+
+    @PostMapping("/login/otp")
+    public ResponseEntity<ApiResponse<AuthResponse>> loginWithOtp(
+        @Valid @RequestBody AuthDtos.OtpLoginRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        String clientIp = resolveClientIp(httpRequest);
+        if (!rateLimiter.tryAcquireLogin(clientIp)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(
+                ApiResponse.error("Too many login attempts. Please wait 60 seconds before trying again.")
+            );
+        }
+
+        UserDto user = authService.authenticateWithOtp(request);
+        establishSession(httpRequest, user);
+        String token = tokenProvider.createToken(user.id(), user.email(), user.role());
+
+        return ResponseEntity.ok(
+            ApiResponse.ok("OTP login successful", new AuthResponse(user, "Authenticated via Email OTP", token))
+        );
+    }
+
+    @PostMapping("/google")
+    public ResponseEntity<ApiResponse<AuthResponse>> loginWithGoogle(
+        @RequestBody AuthDtos.GoogleAuthRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        String clientIp = resolveClientIp(httpRequest);
+        if (!rateLimiter.tryAcquireLogin(clientIp)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(
+                ApiResponse.error("Too many authentication attempts. Please wait 60 seconds.")
+            );
+        }
+
+        UserDto user = authService.authenticateWithGoogle(request);
+        establishSession(httpRequest, user);
+        String token = tokenProvider.createToken(user.id(), user.email(), user.role());
+
+        return ResponseEntity.ok(
+            ApiResponse.ok("Google sign-in successful", new AuthResponse(user, "Authenticated with Google", token))
         );
     }
 

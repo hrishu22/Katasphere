@@ -26,7 +26,7 @@ public record UserDto(
             email,
             avatarUrl,
             role,
-            "PREMIUM".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role) || "POWER_USER".equalsIgnoreCase(role),
+            "PREMIUM".equalsIgnoreCase(role),
             "COLLEGE_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role),
             "POWER_USER".equalsIgnoreCase(role) || (email != null && "hrishu22@gmail.com".equalsIgnoreCase(email.trim())),
             null,
@@ -43,7 +43,8 @@ public record UserDto(
         boolean powerUser = "POWER_USER".equalsIgnoreCase(user.getRole())
             || (email != null && "hrishu22@gmail.com".equalsIgnoreCase(email.trim()));
         String r = powerUser ? "POWER_USER" : (user.getRole() != null ? user.getRole() : "USER");
-        boolean premium = "PREMIUM".equalsIgnoreCase(r) || "ADMIN".equalsIgnoreCase(r) || powerUser;
+        // Only users who explicitly purchased Katasphere Pro are marked as premium
+        boolean premium = user.isPremium() || "PREMIUM".equalsIgnoreCase(r);
         boolean collegeAdmin = "COLLEGE_ADMIN".equalsIgnoreCase(r) || "ADMIN".equalsIgnoreCase(r);
         return new UserDto(
             user.getId(),

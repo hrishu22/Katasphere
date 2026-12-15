@@ -42,9 +42,18 @@ public record RegisterRequest(
 
     Integer tenureStartYear,
 
-    Integer tenureEndYear
+    Integer tenureEndYear,
+
+    /** 6-digit email verification OTP required before account creation */
+    @NotBlank(message = "Email verification OTP is required")
+    @Size(min = 6, max = 6, message = "OTP must be a 6-digit code")
+    String otp
 ) {
+    public RegisterRequest(String name, String email, String password, String otp) {
+        this(name, email, password, "USER", null, null, null, null, null, null, null, null, otp);
+    }
+
     public RegisterRequest(String name, String email, String password) {
-        this(name, email, password, "USER", null, null, null, null, null, null, null, null);
+        this(name, email, password, "USER", null, null, null, null, null, null, null, null, null);
     }
 }

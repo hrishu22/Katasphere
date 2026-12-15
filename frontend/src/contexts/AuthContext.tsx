@@ -1,7 +1,8 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
-import { apiClient, ApiError } from "@/lib/api-client";
+import { apiClient, ApiError, invalidateApiCache } from "@/lib/api-client";
+import { getSupabaseClient } from "@/lib/supabase";
 
 export interface User {
   id: string;
@@ -24,6 +25,7 @@ export interface RegisterOptions {
   name: string;
   email: string;
   password: string;
+  otp: string;
   accountType?: "USER" | "COLLEGE_STUDENT" | "COLLEGE_ADMIN";
   collegeName?: string;
   officialCollegeEmail?: string;
@@ -33,6 +35,21 @@ export interface RegisterOptions {
   rollNumber?: string;
   tenureStartYear?: number;
   tenureEndYear?: number;
+}
+
+export interface SendOtpResponse {
+  email: string;
+  purpose: string;
+  expiresInSeconds: number;
+  deliveryChannel: string;
+  notice: string;
+  devOtp?: string | null;
+}
+
+export interface GoogleAuthPayload {
+  supabaseAccessToken?: string;
+  idToken?: string;
+  googleAccessToken?: string;
 }
 
 interface AuthResponse {
@@ -60,10 +77,15 @@ interface AuthContextType {
     rememberMe?: boolean,
     loginAs?: "USER" | "COLLEGE_ADMIN"
   ) => Promise<User>;
+  sendOtp: (email: string, purpose: "REGISTER" | "LOGIN") => Promise<SendOtpResponse>;
+  loginWithOtp: (email: string, otp: string, rememberMe?: boolean) => Promise<User>;
+  loginWithGoogle: (redirectAfter?: string) => Promise<void>;
+  completeGoogleAuth: (payload: GoogleAuthPayload) => Promise<User>;
   register: (
     nameOrOptions: string | RegisterOptions,
     email?: string,
-    password?: string
+    password?: string,
+    otp?: string
   ) => Promise<User>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -108,6 +130,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const persistAuthenticatedUser = useCallback((authUser: User, token?: string) => {
+    invalidateApiCache();
+    setUser(authUser);
+    const hasStudentCollege = Boolean(
+      authUser?.collegeId &&
+        !authUser?.isTenureExpired &&
+        !authUser?.isCollegeAdmin &&
+        !authUser?.isPowerUser
+    );
+    setStudentModeState(hasStudentCollege);
+    try {
+      if (token) {
+        localStorage.setItem("katasphere_token", token);
+      }
+      localStorage.setItem("katasphere_user", JSON.stringify(authUser));
+      localStorage.setItem("katasphere_student_mode", hasStudentCollege ? "1" : "0");
+    } catch {}
+  }, []);
+
   // Initialize cached user and student mode toggle from localStorage immediately on mount
   useEffect(() => {
     try {
@@ -135,15 +176,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cachedUser = typeof window !== "undefined" ? localStorage.getItem("katasphere_user") : null;
 
     try {
-      // 4000ms max timeout so auth check never hangs the page
-      const response = await apiClient<ApiResponse<User>>("/api/v1/auth/me", { timeoutMs: 4000 });
+      // Always bypass in-memory GET cache for /auth/me so subscription/role state is live
+      const response = await apiClient<ApiResponse<User>>("/api/v1/auth/me", {
+        timeoutMs: 6000,
+        cacheTtlMs: 0,
+      });
       if (response && response.data) {
         setUser(response.data);
         try {
           localStorage.setItem("katasphere_user", JSON.stringify(response.data));
         } catch {}
       } else {
-        // If server returned data: null, only clear if there is no token/user cached in localStorage
         if (!token && !cachedUser) {
           setUser(null);
           try {
@@ -152,7 +195,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch (err: any) {
-      // Only clear user on explicit 401 Unauthorized
       if (err instanceof ApiError && err.status === 401) {
         setUser(null);
         try {
@@ -169,16 +211,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  const postAuthWithRetry = async (
+  const postAuthWithRetry = async <T = AuthResponse>(
     endpoint: string,
     body: Record<string, unknown>
-  ): Promise<ApiResponse<AuthResponse>> => {
+  ): Promise<ApiResponse<T>> => {
     const maxAttempts = 2;
     let lastError: any;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await apiClient<ApiResponse<AuthResponse>>(endpoint, {
+        return await apiClient<ApiResponse<T>>(endpoint, {
           method: "POST",
           body: JSON.stringify(body),
           timeoutMs: 120000,
@@ -193,7 +235,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!isTransient || attempt === maxAttempts) {
           throw err;
         }
-        // Brief pause before retrying while Render finishes waking from cold start
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
     }
@@ -207,68 +248,124 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     rememberMe = false,
     loginAs?: "USER" | "COLLEGE_ADMIN"
   ): Promise<User> => {
-    const response = await postAuthWithRetry("/api/v1/auth/login", {
+    const response = await postAuthWithRetry<AuthResponse>("/api/v1/auth/login", {
       email,
       password,
       rememberMe,
       loginAs,
     });
 
-    const loggedInUser = response.data.user;
-    const token = response.data.token;
-    setUser(loggedInUser);
-    const hasStudentCollege = Boolean(
-      loggedInUser?.collegeId && !loggedInUser?.isTenureExpired && !loggedInUser?.isCollegeAdmin
+    persistAuthenticatedUser(response.data.user, response.data.token);
+    return response.data.user;
+  };
+
+  const sendOtp = async (
+    email: string,
+    purpose: "REGISTER" | "LOGIN"
+  ): Promise<SendOtpResponse> => {
+    const response = await postAuthWithRetry<SendOtpResponse>("/api/v1/auth/otp/send", {
+      email: email.trim(),
+      purpose,
+    });
+    return response.data;
+  };
+
+  const loginWithOtp = async (
+    email: string,
+    otp: string,
+    rememberMe = false
+  ): Promise<User> => {
+    const response = await postAuthWithRetry<AuthResponse>("/api/v1/auth/login/otp", {
+      email: email.trim(),
+      otp: otp.trim(),
+      rememberMe,
+    });
+
+    persistAuthenticatedUser(response.data.user, response.data.token);
+    return response.data.user;
+  };
+
+  const loginWithGoogle = async (redirectAfter?: string): Promise<void> => {
+    const supabase = getSupabaseClient();
+    if (!supabase) {
+      throw new Error(
+        "Google Sign-In is not configured (missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)."
+      );
+    }
+
+    if (typeof window !== "undefined") {
+      try {
+        if (redirectAfter) {
+          sessionStorage.setItem("katasphere_oauth_redirect", redirectAfter);
+        } else {
+          sessionStorage.removeItem("katasphere_oauth_redirect");
+        }
+      } catch {}
+    }
+
+    const callbackUrl = `${window.location.origin}/auth/callback`;
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: {
+        redirectTo: callbackUrl,
+        queryParams: {
+          access_type: "offline",
+          prompt: "select_account",
+        },
+      },
+    });
+
+    if (error) {
+      throw new Error(error.message || "Failed to initiate Google Sign-In.");
+    }
+  };
+
+  const completeGoogleAuth = async (payload: GoogleAuthPayload): Promise<User> => {
+    const response = await postAuthWithRetry<AuthResponse>(
+      "/api/v1/auth/google",
+      payload as unknown as Record<string, unknown>
     );
-    setStudentModeState(hasStudentCollege);
-    try {
-      if (token) {
-        localStorage.setItem("katasphere_token", token);
-      }
-      localStorage.setItem("katasphere_user", JSON.stringify(loggedInUser));
-      localStorage.setItem("katasphere_student_mode", hasStudentCollege ? "1" : "0");
-    } catch {}
-    return loggedInUser;
+    persistAuthenticatedUser(response.data.user, response.data.token);
+    return response.data.user;
   };
 
   const register = async (
     nameOrOptions: string | RegisterOptions,
     email?: string,
-    password?: string
+    password?: string,
+    otp?: string
   ): Promise<User> => {
     const payload: RegisterOptions =
       typeof nameOrOptions === "string"
-        ? { name: nameOrOptions, email: email || "", password: password || "", accountType: "USER" }
+        ? {
+            name: nameOrOptions,
+            email: email || "",
+            password: password || "",
+            otp: otp || "",
+            accountType: "USER",
+          }
         : nameOrOptions;
 
-    const response = await postAuthWithRetry(
+    const response = await postAuthWithRetry<AuthResponse>(
       "/api/v1/auth/register",
       payload as unknown as Record<string, unknown>
     );
 
-    const registeredUser = response.data.user;
-    const token = response.data.token;
-    setUser(registeredUser);
-    const hasStudentCollege = Boolean(
-      registeredUser?.collegeId && !registeredUser?.isTenureExpired && !registeredUser?.isCollegeAdmin
-    );
-    setStudentModeState(hasStudentCollege);
-    try {
-      if (token) {
-        localStorage.setItem("katasphere_token", token);
-      }
-      localStorage.setItem("katasphere_user", JSON.stringify(registeredUser));
-      localStorage.setItem("katasphere_student_mode", hasStudentCollege ? "1" : "0");
-    } catch {}
-    return registeredUser;
+    persistAuthenticatedUser(response.data.user, response.data.token);
+    return response.data.user;
   };
 
   const logout = async (): Promise<void> => {
     try {
       await apiClient("/api/v1/auth/logout", { method: "POST" });
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        await supabase.auth.signOut().catch(() => {});
+      }
     } catch {
       // Ignore network errors on logout
     } finally {
+      invalidateApiCache();
       setUser(null);
       setStudentModeState(false);
       try {
@@ -284,6 +381,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
     });
     const updatedUser = response.data;
+    invalidateApiCache();
     setUser(updatedUser);
     try {
       localStorage.setItem("katasphere_user", JSON.stringify(updatedUser));
@@ -296,6 +394,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       method: "POST",
     });
     const updatedUser = response.data;
+    invalidateApiCache();
     setUser(updatedUser);
     try {
       localStorage.setItem("katasphere_user", JSON.stringify(updatedUser));
@@ -313,6 +412,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setStudentMode,
         toggleStudentMode,
         login,
+        sendOtp,
+        loginWithOtp,
+        loginWithGoogle,
+        completeGoogleAuth,
         register,
         logout,
         refreshUser,

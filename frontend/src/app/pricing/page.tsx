@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
@@ -27,8 +27,13 @@ function PricingContent() {
   const searchParams = useSearchParams();
   const returnTo = searchParams.get("returnTo") || "/companies";
 
-  const { user, isLoading: authLoading, upgradeToPremium, togglePremium } = useAuth();
-  const isUserPremium = Boolean(user && (user.isPremium || user.role === "PREMIUM" || user.role === "ADMIN"));
+  const { user, isLoading: authLoading, refreshUser, upgradeToPremium, togglePremium } = useAuth();
+  // Strictly show Pro Member ONLY for users who actually purchased Katasphere Pro
+  const isUserPremium = Boolean(user && (user.isPremium === true || user.role === "PREMIUM"));
+
+  useEffect(() => {
+    refreshUser();
+  }, [refreshUser]);
 
   const [billingCycle, setBillingCycle] = useState<"annual" | "monthly">("annual");
   const [showCheckout, setShowCheckout] = useState(false);
@@ -194,9 +199,16 @@ function PricingContent() {
             </div>
 
             <div className="pt-6">
-              {!isUserPremium ? (
-                <div className="w-full py-3 px-4 rounded-xl bg-surface-subtle border border-surface-border text-center text-xs font-bold text-slate-500">
-                  Your Current Plan
+              {!user ? (
+                <Link
+                  href="/register"
+                  className="block w-full py-3 px-4 rounded-xl bg-surface-subtle hover:bg-surface-muted border border-surface-border text-center text-xs font-bold text-slate-600 dark:text-slate-300 transition"
+                >
+                  Get Started Free
+                </Link>
+              ) : !isUserPremium ? (
+                <div className="w-full py-3 px-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-center text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  Your Current Plan — Free Starter
                 </div>
               ) : (
                 <button

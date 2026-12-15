@@ -5,6 +5,8 @@ import com.katasphere.execution.dto.ExecutionResultDto;
 import com.katasphere.execution.dto.RunCodeRequest;
 import com.katasphere.execution.dto.SubmissionDto;
 import com.katasphere.execution.dto.SubmitCodeRequest;
+import com.katasphere.execution.dto.TraceDtos.TraceCodeRequest;
+import com.katasphere.execution.dto.TraceDtos.TraceCodeResponse;
 import com.katasphere.submission.SubmissionRepository;
 import com.katasphere.user.User;
 import com.katasphere.user.UserRepository;
@@ -25,17 +27,20 @@ import java.util.UUID;
 public class SubmissionController {
 
     private final ExecutionService executionService;
+    private final CodeExecutionTracer codeExecutionTracer;
     private final UserRepository userRepository;
     private final SubmissionRepository submissionRepository;
     private final ExecutionRateLimiter rateLimiter;
 
     public SubmissionController(
         ExecutionService executionService,
+        CodeExecutionTracer codeExecutionTracer,
         UserRepository userRepository,
         SubmissionRepository submissionRepository,
         ExecutionRateLimiter rateLimiter
     ) {
         this.executionService = executionService;
+        this.codeExecutionTracer = codeExecutionTracer;
         this.userRepository = userRepository;
         this.submissionRepository = submissionRepository;
         this.rateLimiter = rateLimiter;
@@ -73,6 +78,25 @@ public class SubmissionController {
             .header("X-RateLimit-Remaining", String.valueOf(rateResult.remaining()))
             .header("X-RateLimit-Reset", String.valueOf(rateResult.resetSeconds()))
             .body(ApiResponse.ok("Code execution completed", result));
+    }
+
+    @PostMapping("/trace")
+    public ResponseEntity<ApiResponse<TraceCodeResponse>> traceCode(
+        @Valid @RequestBody TraceCodeRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        User user = resolveCurrentUser(httpRequest);
+        String clientId = resolveClientIdentifier(user, httpRequest);
+        ExecutionRateLimiter.RateLimitResult rateResult =
+            rateLimiter.tryAcquire(clientId, ExecutionRateLimiter.ExecutionType.RUN);
+
+        if (!rateResult.allowed()) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ApiResponse.error("Rate limit exceeded. Please wait " + rateResult.resetSeconds() + "s before tracing again."));
+        }
+
+        TraceCodeResponse response = codeExecutionTracer.trace(request);
+        return ResponseEntity.ok(ApiResponse.ok("Execution trace generated from submitted code", response));
     }
 
     @PostMapping
