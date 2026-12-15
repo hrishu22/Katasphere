@@ -29,12 +29,21 @@ const DEFAULT_LOCAL_API_URL = "http://localhost:8080";
 const DEFAULT_PROD_API_URL = "https://katasphere.onrender.com";
 
 const isDev = process.env.NODE_ENV === "development";
-const API_BASE_URL =
+const CONFIGURED_API_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   (isDev ? DEFAULT_LOCAL_API_URL : DEFAULT_PROD_API_URL);
 
 export function getApiBaseUrl(): string {
-  return API_BASE_URL.replace(/\/$/, "");
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      if (CONFIGURED_API_URL.includes("localhost") || CONFIGURED_API_URL.includes("127.0.0.1")) {
+        return CONFIGURED_API_URL.replace(/\/$/, "");
+      }
+      return DEFAULT_LOCAL_API_URL;
+    }
+  }
+  return CONFIGURED_API_URL.replace(/\/$/, "");
 }
 
 // Fast in-memory Stale-While-Revalidate (SWR) response cache + in-flight request deduplication
@@ -64,7 +73,7 @@ export async function apiClient<T>(
 ): Promise<T> {
   const url = endpoint.startsWith("http")
     ? endpoint
-    : `${API_BASE_URL.replace(/\/$/, "")}/${endpoint.replace(/^\//, "")}`;
+    : `${getApiBaseUrl()}/${endpoint.replace(/^\//, "")}`;
 
   const method = (options.method || "GET").toUpperCase();
   const cacheTtlMs = options.cacheTtlMs ?? (method === "GET" ? 15000 : 0);

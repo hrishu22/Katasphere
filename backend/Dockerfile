@@ -22,4 +22,4 @@ COPY --from=builder /app/target/katasphere-backend.jar app.jar
 ENV PORT=8080
 EXPOSE 8080
 
-ENTRYPOINT ["sh", "-c", "exec java -Djava.security.egd=file:/dev/./urandom -Xmx384m -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java -Djava.security.egd=file:/dev/./urandom -XX:TieredStopAtLevel=1 -Dspring.jmx.enabled=false -Xms64m -Xmx384m -jar app.jar"]

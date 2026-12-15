@@ -169,16 +169,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  const postAuthWithRetry = async (
+    endpoint: string,
+    body: Record<string, unknown>
+  ): Promise<ApiResponse<AuthResponse>> => {
+    const maxAttempts = 2;
+    let lastError: any;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await apiClient<ApiResponse<AuthResponse>>(endpoint, {
+          method: "POST",
+          body: JSON.stringify(body),
+          timeoutMs: 120000,
+        });
+      } catch (err: any) {
+        lastError = err;
+        const isTransient =
+          (err instanceof ApiError && (err.status === 502 || err.status === 503 || err.status === 504)) ||
+          err?.name === "TypeError" ||
+          err?.name === "AbortError";
+
+        if (!isTransient || attempt === maxAttempts) {
+          throw err;
+        }
+        // Brief pause before retrying while Render finishes waking from cold start
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+      }
+    }
+
+    throw lastError;
+  };
+
   const login = async (
     email: string,
     password: string,
     rememberMe = false,
     loginAs?: "USER" | "COLLEGE_ADMIN"
   ): Promise<User> => {
-    const response = await apiClient<ApiResponse<AuthResponse>>("/api/v1/auth/login", {
-      method: "POST",
-      body: JSON.stringify({ email, password, rememberMe, loginAs }),
-      timeoutMs: 90000,
+    const response = await postAuthWithRetry("/api/v1/auth/login", {
+      email,
+      password,
+      rememberMe,
+      loginAs,
     });
 
     const loggedInUser = response.data.user;
@@ -208,11 +241,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? { name: nameOrOptions, email: email || "", password: password || "", accountType: "USER" }
         : nameOrOptions;
 
-    const response = await apiClient<ApiResponse<AuthResponse>>("/api/v1/auth/register", {
-      method: "POST",
-      body: JSON.stringify(payload),
-      timeoutMs: 90000,
-    });
+    const response = await postAuthWithRetry(
+      "/api/v1/auth/register",
+      payload as unknown as Record<string, unknown>
+    );
 
     const registeredUser = response.data.user;
     const token = response.data.token;
