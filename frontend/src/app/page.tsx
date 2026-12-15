@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/layout/AppShell";
 import { HeroActions } from "@/components/home/HeroActions";
+import { safeJsonLd } from "@/lib/security";
 import {
   Terminal,
   Layers,
@@ -111,7 +112,7 @@ export default function LandingPage() {
     <AppShell>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
       />
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-20 pb-24 border-b border-surface-border">

@@ -1,7 +1,7 @@
 package com.katasphere.user;
 
 import com.katasphere.execution.dto.SubmissionDto;
-import com.katasphere.problem.ProblemRepository;
+import com.katasphere.problem.ProblemService;
 import com.katasphere.submission.SubmissionRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -9,34 +9,60 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class UserDashboardService {
 
     private final SubmissionRepository submissionRepository;
-    private final ProblemRepository problemRepository;
+    private final ProblemService problemService;
 
     public UserDashboardService(
         SubmissionRepository submissionRepository,
-        ProblemRepository problemRepository
+        ProblemService problemService
     ) {
         this.submissionRepository = submissionRepository;
-        this.problemRepository = problemRepository;
+        this.problemService = problemService;
     }
 
+    /**
+     * Optimized dashboard loader: uses cached problem difficulty counts + batched GROUP BY
+     * submission aggregations (4 queries instead of 11 separate queries per page load).
+     */
     @Transactional(readOnly = true)
     public UserDashboardDto getUserDashboard(User user) {
-        long totalSolved = submissionRepository.countDistinctSolvedByUser(user);
-        long totalProblems = problemRepository.count();
-        long easySolved = submissionRepository.countDistinctSolvedByUserAndDifficulty(user, "EASY");
-        long totalEasy = problemRepository.countByDifficulty("EASY");
-        long mediumSolved = submissionRepository.countDistinctSolvedByUserAndDifficulty(user, "MEDIUM");
-        long totalMedium = problemRepository.countByDifficulty("MEDIUM");
-        long hardSolved = submissionRepository.countDistinctSolvedByUserAndDifficulty(user, "HARD");
-        long totalHard = problemRepository.countByDifficulty("HARD");
+        Map<String, Long> problemCounts = problemService.getDifficultyCounts();
+        long totalProblems = problemCounts.getOrDefault("TOTAL", 0L);
+        long totalEasy = problemCounts.getOrDefault("EASY", 0L);
+        long totalMedium = problemCounts.getOrDefault("MEDIUM", 0L);
+        long totalHard = problemCounts.getOrDefault("HARD", 0L);
 
-        long totalSubmissions = submissionRepository.countByUser(user);
-        long acceptedSubmissions = submissionRepository.countByUserAndVerdict(user, "ACCEPTED");
+        long easySolved = 0L;
+        long mediumSolved = 0L;
+        long hardSolved = 0L;
+        for (Object[] row : submissionRepository.countDistinctSolvedByDifficultyForUser(user)) {
+            String diff = row[0] != null ? row[0].toString().toUpperCase() : "";
+            long cnt = ((Number) row[1]).longValue();
+            switch (diff) {
+                case "EASY" -> easySolved = cnt;
+                case "MEDIUM" -> mediumSolved = cnt;
+                case "HARD" -> hardSolved = cnt;
+                default -> {}
+            }
+        }
+        long totalSolved = easySolved + mediumSolved + hardSolved;
+
+        long totalSubmissions = 0L;
+        long acceptedSubmissions = 0L;
+        for (Object[] row : submissionRepository.countByVerdictForUser(user)) {
+            String verdict = row[0] != null ? row[0].toString().toUpperCase() : "";
+            long cnt = ((Number) row[1]).longValue();
+            totalSubmissions += cnt;
+            if ("ACCEPTED".equals(verdict)) {
+                acceptedSubmissions = cnt;
+            }
+        }
+
         double acceptanceRate = totalSubmissions > 0
             ? Math.round(((double) acceptedSubmissions / totalSubmissions * 100.0) * 10.0) / 10.0
             : 0.0;

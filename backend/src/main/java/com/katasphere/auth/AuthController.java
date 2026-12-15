@@ -138,6 +138,14 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(HttpServletRequest httpRequest) {
+        String bearer = httpRequest.getHeader("Authorization");
+        if (bearer != null && bearer.startsWith("Bearer ")) {
+            tokenProvider.revokeToken(bearer.substring(7).trim());
+        }
+        String xAuth = httpRequest.getHeader("X-Auth-Token");
+        if (xAuth != null && !xAuth.isBlank()) {
+            tokenProvider.revokeToken(xAuth.trim());
+        }
         HttpSession session = httpRequest.getSession(false);
         if (session != null) {
             session.invalidate();
@@ -197,10 +205,7 @@ public class AuthController {
     }
 
     private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        // Rely on Spring's configured forward-headers-strategy instead of trusting raw spoofable headers
+        return request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown";
     }
 }

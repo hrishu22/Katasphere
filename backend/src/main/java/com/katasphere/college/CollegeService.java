@@ -1,6 +1,7 @@
 package com.katasphere.college;
 
 import com.katasphere.college.CollegeDtos.*;
+import com.katasphere.config.CacheConfig;
 import com.katasphere.contest.Contest;
 import com.katasphere.contest.ContestParticipant;
 import com.katasphere.contest.ContestParticipantRepository;
@@ -9,6 +10,8 @@ import com.katasphere.contest.ContestRepository;
 import com.katasphere.contest.ContestSubmissionRepository;
 import com.katasphere.user.User;
 import com.katasphere.user.UserRepository;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,6 +52,7 @@ public class CollegeService {
 
     // ---------------------------------------------------------------- suggestions
 
+    @Cacheable(cacheNames = CacheConfig.COLLEGE_SUGGESTIONS, key = "#query != null ? #query.trim().toLowerCase() : '__ALL__'")
     @Transactional(readOnly = true)
     public List<CollegeSuggestionDto> getSuggestions(String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
@@ -77,6 +81,7 @@ public class CollegeService {
 
     // ---------------------------------------------------------------- admin side
 
+    @Cacheable(cacheNames = CacheConfig.COLLEGE_PLANS, key = "'all'")
     public List<CollegePlanOptionDto> getPlanCatalog() {
         return List.of(
             new CollegePlanOptionDto(
@@ -110,6 +115,7 @@ public class CollegeService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.COLLEGE_SUGGESTIONS, allEntries = true)
     public CollegeAdminDto register(User admin, RegisterCollegeRequest req) {
         if (collegeRepository.findByAdminUserId(admin.getId()).isPresent()) {
             throw new IllegalStateException("You have already registered a college. Edit it from your profile.");
@@ -256,6 +262,33 @@ public class CollegeService {
         // Track per-student stats across this college's contests
         Map<UUID, List<AdminParticipantDetailDto>> studentParticipationMap = new HashMap<>();
 
+        // Batched pre-load: eliminate O(K) + O(K * P) N+1 queries across all college contests & participants
+        List<UUID> contestIds = collegeContests.stream().map(Contest::getId).toList();
+        Map<UUID, Integer> problemCountByContest = new HashMap<>();
+        Map<UUID, Integer> maxScoreByContest = new HashMap<>();
+        Map<UUID, List<ContestParticipant>> leaderboardByContest = new HashMap<>();
+        Map<UUID, Integer> solvedCountByParticipant = new HashMap<>();
+
+        if (!contestIds.isEmpty()) {
+            for (Object[] row : contestProblemRepository.countAndSumPointsByContestIds(contestIds)) {
+                UUID cid = (UUID) row[0];
+                problemCountByContest.put(cid, ((Number) row[1]).intValue());
+                maxScoreByContest.put(cid, ((Number) row[2]).intValue());
+            }
+
+            List<ContestParticipant> allParticipants = participantRepository.findLeaderboardByContestIds(contestIds);
+            List<UUID> participantIds = new ArrayList<>(allParticipants.size());
+            for (ContestParticipant cp : allParticipants) {
+                leaderboardByContest.computeIfAbsent(cp.getContest().getId(), k -> new ArrayList<>()).add(cp);
+                participantIds.add(cp.getId());
+            }
+            if (!participantIds.isEmpty()) {
+                for (Object[] row : submissionRepository.countSolvedProblemsByParticipantIds(participantIds)) {
+                    solvedCountByParticipant.put((UUID) row[0], ((Number) row[1]).intValue());
+                }
+            }
+        }
+
         for (Contest c : collegeContests) {
             String status = now.isBefore(c.getStartTime()) ? "UPCOMING" : now.isAfter(c.getEndTime()) ? "PAST" : "ACTIVE";
             switch (status) {
@@ -264,9 +297,9 @@ public class CollegeService {
                 default -> completedContestsCount++;
             }
 
-            int totalProblems = (int) contestProblemRepository.countByContest(c);
-            int maxScore = contestProblemRepository.sumPointsByContest(c);
-            List<ContestParticipant> lb = participantRepository.findLeaderboardByContest(c);
+            int totalProblems = problemCountByContest.getOrDefault(c.getId(), 0);
+            int maxScore = maxScoreByContest.getOrDefault(c.getId(), 0);
+            List<ContestParticipant> lb = leaderboardByContest.getOrDefault(c.getId(), List.of());
 
             long cSubmitted = 0;
             long cFlagged = 0;
@@ -279,7 +312,7 @@ public class CollegeService {
             for (ContestParticipant cp : lb) {
                 totalParticipations++;
                 User stu = cp.getUser();
-                int solved = (int) submissionRepository.countSolvedProblems(cp);
+                int solved = solvedCountByParticipant.getOrDefault(cp.getId(), 0);
                 int score = cp.getTotalScore();
                 double scorePct = maxScore > 0 ? Math.round(((100.0 * score) / maxScore) * 10.0) / 10.0 : 0.0;
 

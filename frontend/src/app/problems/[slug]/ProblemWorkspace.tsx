@@ -2,15 +2,26 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { AppShell } from "@/components/layout/AppShell";
 import { CodeEditor } from "@/components/editor/CodeEditor";
-import { AlgorithmVisualizer } from "@/components/visualizer/AlgorithmVisualizer";
-import { ProblemHintsModal } from "@/components/hints/ProblemHintsModal";
 import { SubmissionSuccessModal } from "@/components/submission/SubmissionSuccessModal";
-import { SubmissionVisualizerModal } from "@/components/submission/SubmissionVisualizerModal";
 import { apiClient } from "@/lib/api-client";
 import { useAuth } from "@/contexts/AuthContext";
-import { getLocalProblemDetail } from "@/lib/problem-catalog-data";
+
+// Lazy-load heavy interactive visualizer & hints modals only when opened
+const AlgorithmVisualizer = dynamic(
+  () => import("@/components/visualizer/AlgorithmVisualizer").then((m) => m.AlgorithmVisualizer),
+  { ssr: false }
+);
+const ProblemHintsModal = dynamic(
+  () => import("@/components/hints/ProblemHintsModal").then((m) => m.ProblemHintsModal),
+  { ssr: false }
+);
+const SubmissionVisualizerModal = dynamic(
+  () => import("@/components/submission/SubmissionVisualizerModal").then((m) => m.SubmissionVisualizerModal),
+  { ssr: false }
+);
 import {
   ArrowLeft,
   Play,
@@ -128,8 +139,8 @@ interface ProblemWorkspaceProps {
 }
 
 export function ProblemWorkspace({ slug, initialProblem }: ProblemWorkspaceProps) {
-  // Resolve initial data: prefer server initialProblem, otherwise instant local catalog
-  const resolvedProblem = initialProblem || getLocalProblemDetail(slug);
+  // Server component supplies initialProblem directly (keeping 2,910-line catalog.json out of client JS)
+  const resolvedProblem = initialProblem || null;
 
   // Parse initial starter code
   let initialStarters: Record<string, string> = {};
@@ -328,24 +339,6 @@ export function ProblemWorkspace({ slug, initialProblem }: ProblemWorkspaceProps
       if (!slug) return;
       // If we already have the matching problem from resolvedProblem, skip fetching
       if (problem && problem.slug === slug) return;
-
-      const local = getLocalProblemDetail(slug);
-      if (local) {
-        setProblem(local);
-        let parsedStarters: Record<string, string> = {};
-        try {
-          parsedStarters =
-            typeof local.starterCode === "string"
-              ? JSON.parse(local.starterCode)
-              : local.starterCode;
-        } catch {
-          parsedStarters = {};
-        }
-        setStarterCodes(parsedStarters);
-        setCode(parsedStarters["JAVA"] || parsedStarters["PYTHON"] || "// Write your code here");
-        setLoading(false);
-        return;
-      }
 
       setLoading(true);
       setError(null);

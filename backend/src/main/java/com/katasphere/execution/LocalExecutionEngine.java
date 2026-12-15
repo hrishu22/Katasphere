@@ -28,7 +28,9 @@ public class LocalExecutionEngine {
     private static final int MAX_FIELD_OUTPUT_CHARS = 4096; // 4KB per output field to protect browser/memory
     private static final long DEFAULT_TIMEOUT_MS = 7000L; // 7 seconds per testcase
     private static final long COMPILE_TIMEOUT_MS = 15000L; // 15 seconds for compilation
+    private static final int MAX_CONCURRENT_EXECUTIONS = 4;
 
+    private final java.util.concurrent.Semaphore executionSemaphore = new java.util.concurrent.Semaphore(MAX_CONCURRENT_EXECUTIONS, true);
     private final CodeHarnessGenerator harnessGenerator;
     private final CodeSecurityValidator securityValidator;
     private final Map<String, Boolean> commandAvailabilityCache = new ConcurrentHashMap<>();
@@ -73,10 +75,40 @@ public class LocalExecutionEngine {
             );
         }
 
-        // Fast-path: compile-once bytecode execution for Java
-        if ("JAVA".equalsIgnoreCase(language)) {
-            return executeJavaCompileOnce(sourceCode, testCases);
+        // Fast-path: compile-once bytecode execution for Java (bounded by execution concurrency semaphore)
+        boolean acquired = false;
+        try {
+            acquired = executionSemaphore.tryAcquire(5, TimeUnit.SECONDS);
+            if (!acquired) {
+                return new ExecutionResultDto(
+                    "SERVER_BUSY",
+                    testCases.size(),
+                    0,
+                    0L,
+                    0L,
+                    null,
+                    "Execution engine is currently busy handling other submissions. Please retry in a few seconds.",
+                    List.of(),
+                    Instant.now()
+                );
+            }
+            if ("JAVA".equalsIgnoreCase(language)) {
+                return executeJavaCompileOnce(sourceCode, testCases);
+            }
+            return executeNonJava(language, sourceCode, testCases);
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return new ExecutionResultDto(
+                "INTERNAL_ERROR", testCases.size(), 0, 0L, 0L, null, "Execution interrupted.", List.of(), Instant.now()
+            );
+        } finally {
+            if (acquired) {
+                executionSemaphore.release();
+            }
         }
+    }
+
+    private ExecutionResultDto executeNonJava(String language, String sourceCode, List<TestCase> testCases) {
 
         // Interpreted or single-run execution path (Python, JS, Java-fallback)
         List<TestCaseResultDto> results = new ArrayList<>();

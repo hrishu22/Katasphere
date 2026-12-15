@@ -24,4 +24,7 @@ public interface ContestProblemRepository extends JpaRepository<ContestProblem, 
 
     @Query("SELECT COALESCE(SUM(cp.points), 0) FROM ContestProblem cp WHERE cp.contest = :contest")
     int sumPointsByContest(@Param("contest") Contest contest);
+
+    @Query("SELECT cp.contest.id, COUNT(cp), COALESCE(SUM(cp.points), 0) FROM ContestProblem cp WHERE cp.contest.id IN :contestIds GROUP BY cp.contest.id")
+    List<Object[]> countAndSumPointsByContestIds(@Param("contestIds") java.util.Collection<UUID> contestIds);
 }

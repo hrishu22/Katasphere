@@ -1,29 +1,27 @@
 package com.katasphere.college;
 
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.college.CollegeDtos.*;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.user.User;
-import com.katasphere.user.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/colleges")
 public class CollegeController {
 
     private final CollegeService collegeService;
-    private final UserRepository userRepository;
+    private final CurrentUserResolver currentUserResolver;
 
-    public CollegeController(CollegeService collegeService, UserRepository userRepository) {
+    public CollegeController(CollegeService collegeService, CurrentUserResolver currentUserResolver) {
         this.collegeService = collegeService;
-        this.userRepository = userRepository;
+        this.currentUserResolver = currentUserResolver;
     }
 
     /** Public/student autocomplete directory of registered colleges with their College Unique IDs. */
@@ -171,14 +169,6 @@ public class CollegeController {
     }
 
     private User resolveCurrentUser(HttpServletRequest request) {
-        Object attrUserId = request.getAttribute("USER_ID");
-        if (attrUserId instanceof UUID uuid) {
-            return userRepository.findById(uuid).orElse(null);
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") instanceof UUID userId) {
-            return userRepository.findById(userId).orElse(null);
-        }
-        return null;
+        return currentUserResolver.resolveUser(request);
     }
 }

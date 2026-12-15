@@ -74,19 +74,21 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/v1/health",
-                    "/actuator/**",
+                    "/actuator/health",
+                    "/actuator/health/**",
                     "/api/v1/auth/**",
                     "/api/v1/problems/**",
                     "/api/v1/tags/**",
                     "/api/v1/companies/**",
                     "/api/v1/admin/problems/**",
-                    "/api/v1/submissions/**",
                     "/api/v1/contests/**",
-                    "/api/v1/admin/contests/**",
                     "/api/v1/colleges/suggestions",
+                    "/api/v1/colleges/plans",
                     "/error"
                 ).permitAll()
-                .requestMatchers("/api/v1/users/**", "/api/v1/colleges/**").authenticated()
+                .requestMatchers("/actuator/metrics/**", "/actuator/info/**").hasRole("POWER_USER")
+                .requestMatchers("/api/v1/power-admin/**").hasRole("POWER_USER")
+                .requestMatchers("/api/v1/submissions/**", "/api/v1/admin/contests/**", "/api/v1/users/**", "/api/v1/colleges/**").authenticated()
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

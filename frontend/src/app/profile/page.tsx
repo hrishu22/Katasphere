@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/contexts/AuthContext";
+import { sanitizeExternalUrl } from "@/lib/security";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   getMyCollegeContext,
@@ -1133,11 +1134,11 @@ export default function ProfilePage() {
                   <div className="font-bold text-foreground">
                     {studentCollege.totalContests ?? 0} Examinations Conducted
                   </div>
-                  {studentCollege.website ? (
+                  {sanitizeExternalUrl(studentCollege.website) ? (
                     <a
-                      href={studentCollege.website}
+                      href={sanitizeExternalUrl(studentCollege.website)!}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="text-[11px] text-brand-400 hover:underline truncate block mt-0.5"
                     >
                       {studentCollege.website}

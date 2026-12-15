@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth, User } from "@/contexts/AuthContext";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { AppShell } from "@/components/layout/AppShell";
 import {
   Code2,
@@ -23,7 +24,9 @@ import {
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const explicitRedirect = searchParams?.get("redirect") || searchParams?.get("returnTo");
+  const explicitRedirect = sanitizeRedirectPath(
+    searchParams?.get("redirect") || searchParams?.get("returnTo")
+  );
   const isAdminPortalRequested =
     searchParams?.get("role") === "admin" ||
     Boolean(explicitRedirect && explicitRedirect.startsWith("/admin"));

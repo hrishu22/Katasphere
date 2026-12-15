@@ -1,5 +1,6 @@
 package com.katasphere.execution;
 
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.execution.dto.ExecutionResultDto;
 import com.katasphere.execution.dto.RunCodeRequest;
@@ -9,9 +10,7 @@ import com.katasphere.execution.dto.TraceDtos.TraceCodeRequest;
 import com.katasphere.execution.dto.TraceDtos.TraceCodeResponse;
 import com.katasphere.submission.SubmissionRepository;
 import com.katasphere.user.User;
-import com.katasphere.user.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -20,7 +19,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/submissions")
@@ -28,20 +26,20 @@ public class SubmissionController {
 
     private final ExecutionService executionService;
     private final CodeExecutionTracer codeExecutionTracer;
-    private final UserRepository userRepository;
+    private final CurrentUserResolver currentUserResolver;
     private final SubmissionRepository submissionRepository;
     private final ExecutionRateLimiter rateLimiter;
 
     public SubmissionController(
         ExecutionService executionService,
         CodeExecutionTracer codeExecutionTracer,
-        UserRepository userRepository,
+        CurrentUserResolver currentUserResolver,
         SubmissionRepository submissionRepository,
         ExecutionRateLimiter rateLimiter
     ) {
         this.executionService = executionService;
         this.codeExecutionTracer = codeExecutionTracer;
-        this.userRepository = userRepository;
+        this.currentUserResolver = currentUserResolver;
         this.submissionRepository = submissionRepository;
         this.rateLimiter = rateLimiter;
     }
@@ -86,6 +84,10 @@ public class SubmissionController {
         HttpServletRequest httpRequest
     ) {
         User user = resolveCurrentUser(httpRequest);
+        if (user == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(ApiResponse.error("Authentication required. Please sign in to trace code."));
+        }
         String clientId = resolveClientIdentifier(user, httpRequest);
         ExecutionRateLimiter.RateLimitResult rateResult =
             rateLimiter.tryAcquire(clientId, ExecutionRateLimiter.ExecutionType.RUN);
@@ -172,30 +174,13 @@ public class SubmissionController {
     }
 
     private User resolveCurrentUser(HttpServletRequest request) {
-        Object attrUserId = request.getAttribute("USER_ID");
-        if (attrUserId instanceof UUID uuid) {
-            return userRepository.findById(uuid).orElse(null);
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") != null) {
-            UUID userId = (UUID) session.getAttribute("USER_ID");
-            return userRepository.findById(userId).orElse(null);
-        }
-        return null;
+        return currentUserResolver.resolveUser(request);
     }
 
     private String resolveClientIdentifier(User user, HttpServletRequest request) {
         if (user != null && user.getId() != null) {
             return "user:" + user.getId();
         }
-        return "ip:" + resolveClientIp(request);
-    }
-
-    private String resolveClientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
+        return "ip:" + (request.getRemoteAddr() != null ? request.getRemoteAddr() : "unknown");
     }
 }

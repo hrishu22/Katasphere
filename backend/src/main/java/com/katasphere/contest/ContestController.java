@@ -1,14 +1,13 @@
 package com.katasphere.contest;
 
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.contest.dto.*;
 import com.katasphere.execution.ExecutionRateLimiter;
 import com.katasphere.execution.dto.ExecutionResultDto;
 import com.katasphere.execution.dto.RunCodeRequest;
 import com.katasphere.user.User;
-import com.katasphere.user.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,18 +22,18 @@ public class ContestController {
 
     private final ContestService contestService;
     private final ContestExecutionService executionService;
-    private final UserRepository userRepository;
+    private final CurrentUserResolver currentUserResolver;
     private final ExecutionRateLimiter rateLimiter;
 
     public ContestController(
         ContestService contestService,
         ContestExecutionService executionService,
-        UserRepository userRepository,
+        CurrentUserResolver currentUserResolver,
         ExecutionRateLimiter rateLimiter
     ) {
         this.contestService = contestService;
         this.executionService = executionService;
-        this.userRepository = userRepository;
+        this.currentUserResolver = currentUserResolver;
         this.rateLimiter = rateLimiter;
     }
 
@@ -217,15 +216,6 @@ public class ContestController {
     }
 
     private User resolveCurrentUser(HttpServletRequest request) {
-        Object attrUserId = request.getAttribute("USER_ID");
-        if (attrUserId instanceof UUID uuid) {
-            return userRepository.findById(uuid).orElse(null);
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") != null) {
-            UUID userId = (UUID) session.getAttribute("USER_ID");
-            return userRepository.findById(userId).orElse(null);
-        }
-        return null;
+        return currentUserResolver.resolveUser(request);
     }
 }

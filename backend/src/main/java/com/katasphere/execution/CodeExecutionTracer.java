@@ -35,7 +35,9 @@ public class CodeExecutionTracer {
     private static final int MAX_TRACE_STEPS = 120;
     private static final long TRACE_TIMEOUT_MS = 5000L;
     private static final String TRACE_MARKER = "__KS_TRACE_JSON__:";
+    private static final int MAX_CONCURRENT_TRACES = 4;
 
+    private final Semaphore traceSemaphore = new Semaphore(MAX_CONCURRENT_TRACES, true);
     private final CodeSecurityValidator securityValidator;
     private final CodeHarnessGenerator harnessGenerator;
     private final ObjectMapper objectMapper;
@@ -64,7 +66,17 @@ public class CodeExecutionTracer {
         }
 
         long start = System.currentTimeMillis();
+        boolean acquired = false;
         try {
+            acquired = traceSemaphore.tryAcquire(3, TimeUnit.SECONDS);
+            if (!acquired) {
+                return new TraceCodeResponse(
+                    false, "BUSY", language, codeLines, "", "",
+                    System.currentTimeMillis() - start,
+                    "Execution tracer is currently at capacity. Please retry in a moment.",
+                    List.of()
+                );
+            }
             return switch (language) {
                 case "PYTHON" -> tracePython(sourceCode, codeLines, input, start);
                 case "JAVASCRIPT", "TYPESCRIPT" -> traceJavaScript(sourceCode, codeLines, input, start);
@@ -77,6 +89,10 @@ public class CodeExecutionTracer {
             return new TraceCodeResponse(
                 false, "ERROR", language, codeLines, "", "", elapsed, e.getMessage(), List.of()
             );
+        } finally {
+            if (acquired) {
+                traceSemaphore.release();
+            }
         }
     }
 
@@ -655,34 +671,25 @@ public class CodeExecutionTracer {
                 }
             }
 
-            // Execute compiled KsTraceMain in isolated thread with timeout
-            ExecutorService executor = Executors.newSingleThreadExecutor();
-            try (URLClassLoader classLoader = new URLClassLoader(
-                new URL[]{tempDir.toUri().toURL()},
-                CodeExecutionTracer.class.getClassLoader()
-            )) {
-                Class<?> mainClass = classLoader.loadClass("KsTraceMain");
-                Method runMethod = mainClass.getMethod("runAndReturnJson");
-
-                Future<String> future = executor.submit(() -> (String) runMethod.invoke(null));
-                String jsonPayload = future.get(TRACE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
-                return buildResponseFromJson(
-                    instrument ? "JAVA_INSTRUMENTED" : "JAVA_RUNTIME_FALLBACK",
-                    "JAVA",
-                    codeLines,
-                    jsonPayload,
-                    startMs
-                );
-            } catch (TimeoutException te) {
-                return new TraceCodeResponse(
-                    false, "TIMEOUT", "JAVA", codeLines, "", "",
-                    System.currentTimeMillis() - startMs,
-                    "Execution trace timed out after " + TRACE_TIMEOUT_MS + "ms",
-                    List.of()
-                );
-            } finally {
-                executor.shutdownNow();
-            }
+            // Execute compiled KsTraceMain in an isolated OS subprocess (never in-process URLClassLoader)
+            // with strict heap limit (-Xmx64m), stripped environment variables, and hard process-tree kill on timeout.
+            String javaBin = resolveJavaTool("java");
+            ProcessResult pr = runCommand(List.of(
+                javaBin,
+                "-cp", tempDir.toAbsolutePath().toString(),
+                "-Xmx64m",
+                "-Xms16m",
+                "-XX:+UseSerialGC",
+                "-XX:TieredStopAtLevel=1",
+                "KsTraceMain"
+            ), tempDir);
+            return parseTraceProcessOutput(
+                instrument ? "JAVA_INSTRUMENTED" : "JAVA_RUNTIME_FALLBACK",
+                "JAVA",
+                codeLines,
+                pr,
+                startMs
+            );
         } finally {
             deleteQuietly(tempDir);
         }
@@ -979,6 +986,9 @@ public class CodeExecutionTracer {
             "}\n\n" +
             userClassCode + "\n\n" +
             "public class KsTraceMain {\n" +
+            "    public static void main(String[] args) {\n" +
+            "        System.out.println(\"" + TRACE_MARKER + "\" + runAndReturnJson());\n" +
+            "    }\n" +
             "    public static String runAndReturnJson() {\n" +
             "        KsTracer.reset();\n" +
             "        PrintStream origOut = System.out;\n" +
@@ -1324,6 +1334,7 @@ public class CodeExecutionTracer {
     private ProcessResult runCommand(List<String> cmd, Path workDir) throws Exception {
         ProcessBuilder pb = new ProcessBuilder(cmd);
         pb.directory(workDir.toFile());
+        sanitizeEnvironment(pb);
         Process process = pb.start();
 
         StringBuilder stdout = new StringBuilder();
@@ -1331,17 +1342,43 @@ public class CodeExecutionTracer {
 
         Thread tOut = new Thread(() -> readStream(process.getInputStream(), stdout));
         Thread tErr = new Thread(() -> readStream(process.getErrorStream(), stderr));
+        tOut.setDaemon(true);
+        tErr.setDaemon(true);
         tOut.start();
         tErr.start();
 
         boolean finished = process.waitFor(TRACE_TIMEOUT_MS, TimeUnit.MILLISECONDS);
         if (!finished) {
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
             return new ProcessResult(-1, stdout.toString(), stderr.toString(), true);
         }
         tOut.join(1000);
         tErr.join(1000);
         return new ProcessResult(process.exitValue(), stdout.toString(), stderr.toString(), false);
+    }
+
+    private void sanitizeEnvironment(ProcessBuilder pb) {
+        Map<String, String> env = pb.environment();
+        String path = env.get("PATH");
+        String javaHome = env.get("JAVA_HOME");
+        env.clear();
+        if (path != null) env.put("PATH", path);
+        if (javaHome != null) env.put("JAVA_HOME", javaHome);
+        env.put("TMPDIR", "/tmp");
+        env.put("LC_ALL", "en_US.UTF-8");
+        env.put("LANG", "en_US.UTF-8");
+    }
+
+    private String resolveJavaTool(String toolName) {
+        String javaHomeProp = System.getProperty("java.home");
+        if (javaHomeProp != null && !javaHomeProp.isBlank()) {
+            Path candidate = Path.of(javaHomeProp, "bin", toolName);
+            if (Files.isExecutable(candidate)) {
+                return candidate.toAbsolutePath().toString();
+            }
+        }
+        return toolName;
     }
 
     private void readStream(InputStream is, StringBuilder sb) {

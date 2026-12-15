@@ -2,12 +2,14 @@ package com.katasphere.contest;
 
 import com.katasphere.college.College;
 import com.katasphere.college.CollegeRepository;
+import com.katasphere.config.CacheConfig;
 import com.katasphere.contest.dto.*;
 import com.katasphere.problem.Problem;
 import com.katasphere.problem.ProblemRepository;
 import com.katasphere.problem.TestCase;
 import com.katasphere.problem.TestCaseRepository;
 import com.katasphere.user.User;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -111,26 +113,39 @@ public class ContestService {
         );
         if (college != null) {
             contest.setTenantId(college.getId());
-            college.setContestsUsed(college.getContestsUsed() + 1);
-            collegeRepository.save(college);
+            // Atomic conditional SQL update prevents concurrent requests from over-consuming contest quota
+            int updated = collegeRepository.incrementContestsUsedIfAvailable(college.getId());
+            if (updated == 0) {
+                throw new IllegalStateException(
+                    "Contest quota exhausted (0 of " + college.getContestQuotaTotal()
+                    + " contests left). Please extend your plan or purchase additional contests to schedule a new contest."
+                );
+            }
         }
 
         contest = contestRepository.save(contest);
 
         if (req.problems() != null && !req.problems().isEmpty()) {
+            List<UUID> problemIds = req.problems().stream().map(p -> p.problemId()).toList();
+            Map<UUID, Problem> problemsById = new HashMap<>();
+            for (Problem p : problemRepository.findAllById(problemIds)) {
+                problemsById.put(p.getId(), p);
+            }
             int order = 1;
+            List<ContestProblem> toSave = new ArrayList<>(req.problems().size());
             for (var pConfig : req.problems()) {
-                Problem problem = problemRepository.findById(pConfig.problemId())
-                    .orElseThrow(() -> new IllegalArgumentException("Problem not found: " + pConfig.problemId()));
-
-                ContestProblem cp = new ContestProblem(
+                Problem problem = problemsById.get(pConfig.problemId());
+                if (problem == null) {
+                    throw new IllegalArgumentException("Problem not found: " + pConfig.problemId());
+                }
+                toSave.add(new ContestProblem(
                     contest,
                     problem,
                     pConfig.resolvedOrder(order++),
                     pConfig.points() > 0 ? pConfig.points() : 100
-                );
-                contestProblemRepository.save(cp);
+                ));
             }
+            contestProblemRepository.saveAll(toSave);
         }
 
         return ContestDto.fromEntity(contest, req.problems() != null ? req.problems().size() : 0, 0);
@@ -258,6 +273,23 @@ public class ContestService {
         return ContestDto.fromEntity(c, (int) contestProblemRepository.countByContest(c), contestParticipantRepository.countByContest(c));
     }
 
+    /** Batched O(1)-query DTO mapper for contest lists (eliminates 2N COUNT queries). */
+    private List<ContestDto> toDtos(List<Contest> contests) {
+        if (contests == null || contests.isEmpty()) return List.of();
+        List<UUID> ids = contests.stream().map(Contest::getId).toList();
+        Map<UUID, Integer> probCounts = new HashMap<>();
+        for (Object[] row : contestProblemRepository.countAndSumPointsByContestIds(ids)) {
+            probCounts.put((UUID) row[0], ((Number) row[1]).intValue());
+        }
+        Map<UUID, Long> partCounts = new HashMap<>();
+        for (Object[] row : contestParticipantRepository.countByContestIds(ids)) {
+            partCounts.put((UUID) row[0], ((Number) row[1]).longValue());
+        }
+        return contests.stream()
+            .map(c -> ContestDto.fromEntity(c, probCounts.getOrDefault(c.getId(), 0), partCounts.getOrDefault(c.getId(), 0L)))
+            .toList();
+    }
+
     @Transactional(readOnly = true)
     public List<ContestDto> getAllPublishedContests(User viewer) {
         if (viewer == null) {
@@ -268,9 +300,8 @@ public class ContestService {
         Optional<College> adminCollege = collegeRepository.findByAdminUserId(viewer.getId());
         if (adminCollege.isPresent()) {
             College col = adminCollege.get();
-            return contestRepository.findPublishedByCollege(col.getId(), col.getName()).stream()
-                .map(c -> toDto(c).withoutAccessCode())
-                .toList();
+            List<Contest> list = contestRepository.findPublishedByCollege(col.getId(), col.getName());
+            return toDtos(list).stream().map(ContestDto::withoutAccessCode).toList();
         }
 
         // 2. If the user is a Student without a college, or has passed out (tenure expired), show no contests
@@ -278,14 +309,20 @@ public class ContestService {
             return List.of();
         }
 
-        // 3. Active student linked to a college: show their college's published contests
+        // 3. Active student linked to a college: batch-load contests & student's own participation map (O(1) queries)
         String colName = collegeRepository.findById(viewer.getCollegeId()).map(College::getName).orElse("");
-        return contestRepository.findPublishedByCollege(viewer.getCollegeId(), colName).stream()
-            .map(c -> {
-                Optional<ContestParticipant> optPart = contestParticipantRepository.findByContestAndUser(c, viewer);
-                boolean participated = optPart.isPresent();
-                String partStatus = optPart.map(ContestParticipant::getStatus).orElse(null);
-                return toDto(c).withoutAccessCode().withParticipation(participated, partStatus);
+        List<Contest> list = contestRepository.findPublishedByCollege(viewer.getCollegeId(), colName);
+        if (list.isEmpty()) return List.of();
+
+        Map<UUID, ContestParticipant> myParticipation = new HashMap<>();
+        for (ContestParticipant p : contestParticipantRepository.findByUserWithContest(viewer)) {
+            myParticipation.put(p.getContest().getId(), p);
+        }
+
+        return toDtos(list).stream()
+            .map(dto -> {
+                ContestParticipant part = myParticipation.get(dto.id());
+                return dto.withoutAccessCode().withParticipation(part != null, part != null ? part.getStatus() : null);
             })
             .toList();
     }
@@ -295,7 +332,7 @@ public class ContestService {
         List<Contest> list = college != null
             ? contestRepository.findByTenantIdOrderByStartTimeDesc(college.getId())
             : contestRepository.findByCreatedByOrderByCreatedAtDesc(admin);
-        return list.stream().map(this::toDto).toList();
+        return toDtos(list);
     }
 
     @Transactional(readOnly = true)
@@ -426,6 +463,7 @@ public class ContestService {
         return getLeaderboard(slug).stream().map(ContestLeaderboardEntryDto::withoutEmail).toList();
     }
 
+    @Cacheable(cacheNames = CacheConfig.CONTEST_LEADERBOARD, key = "#slug")
     @Transactional(readOnly = true)
     public List<ContestLeaderboardEntryDto> getLeaderboard(String slug) {
         Contest contest = contestRepository.findBySlug(slug)
@@ -490,14 +528,10 @@ public class ContestService {
 
         int rank = 1;
         for (ContestParticipant cp : participants) {
-            String name = cp.getUser() != null && cp.getUser().getName() != null
-                ? "\"" + cp.getUser().getName().replace("\"", "\"\"") + "\""
-                : "\"\"";
-            String email = cp.getUser() != null && cp.getUser().getEmail() != null
-                ? "\"" + cp.getUser().getEmail().replace("\"", "\"\"") + "\""
-                : "\"\"";
-            String started = cp.getStartedAt() != null ? cp.getStartedAt().toString() : "";
-            String submitted = cp.getSubmittedAt() != null ? cp.getSubmittedAt().toString() : "";
+            String name = escapeCsvCell(cp.getUser() != null ? cp.getUser().getName() : "");
+            String email = escapeCsvCell(cp.getUser() != null ? cp.getUser().getEmail() : "");
+            String started = escapeCsvCell(cp.getStartedAt() != null ? cp.getStartedAt().toString() : "");
+            String submitted = escapeCsvCell(cp.getSubmittedAt() != null ? cp.getSubmittedAt().toString() : "");
 
             csv.append(rank++)
                 .append(",").append(name)
@@ -505,11 +539,22 @@ public class ContestService {
                 .append(",").append(cp.getTotalScore())
                 .append(",").append(cp.getPenaltySeconds())
                 .append(",").append(cp.getTabSwitchCount())
-                .append(",").append("\"").append(cp.getStatus()).append("\"")
-                .append(",").append("\"").append(started).append("\"")
-                .append(",").append("\"").append(submitted).append("\"\n");
+                .append(",").append(escapeCsvCell(cp.getStatus()))
+                .append(",").append(started)
+                .append(",").append(submitted).append("\n");
         }
 
         return csv.toString();
+    }
+
+    /** Neutralizes spreadsheet formula injection (=, +, -, @, tab, CR) and quotes safely for RFC 4180 CSV. */
+    private static String escapeCsvCell(String raw) {
+        if (raw == null || raw.isEmpty()) return "\"\"";
+        String cleaned = raw.replace("\r", " ").replace("\n", " ");
+        char first = cleaned.charAt(0);
+        if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t') {
+            cleaned = "'" + cleaned;
+        }
+        return "\"" + cleaned.replace("\"", "\"\"") + "\"";
     }
 }

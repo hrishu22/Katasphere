@@ -38,6 +38,7 @@ spring:
 
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: framework
   compression:
     enabled: true
     min-response-size: 1024
@@ -67,7 +68,9 @@ management:
 
 katasphere:
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:${FRONTEND_URL:http://localhost:3000,http://localhost:3001,https://*.vercel.app,https://*.onrender.com}}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:${FRONTEND_URL:https://katasphere.vercel.app}}
+  billing:
+    demo-mode-enabled: ${BILLING_DEMO_MODE:true}
   session:
     cookie-name: KATASPHERE_SESSION
     cookie-secure: ${COOKIE_SECURE:false}

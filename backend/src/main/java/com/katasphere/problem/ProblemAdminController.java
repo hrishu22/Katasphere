@@ -24,7 +24,7 @@ public class ProblemAdminController {
     private final ProblemAdminService problemAdminService;
     private final UserRepository userRepository;
 
-    @Value("${katasphere.admin.api-key:${KATASPHERE_ADMIN_KEY:katasphere-admin-secret-2026}}")
+    @Value("${katasphere.admin.api-key:${KATASPHERE_ADMIN_KEY:}}")
     private String configuredAdminKey;
 
     public ProblemAdminController(ProblemAdminService problemAdminService, UserRepository userRepository) {
@@ -64,7 +64,12 @@ public class ProblemAdminController {
 
     private boolean isAuthorizedPowerUser(HttpServletRequest request) {
         String adminKey = request.getHeader("X-Admin-Key");
-        if (adminKey != null && !adminKey.isBlank() && adminKey.equals(configuredAdminKey)) {
+        if (configuredAdminKey != null && !configuredAdminKey.isBlank()
+            && adminKey != null && !adminKey.isBlank()
+            && java.security.MessageDigest.isEqual(
+                adminKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                configuredAdminKey.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+            )) {
             return true;
         }
 

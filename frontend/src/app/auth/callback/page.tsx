@@ -6,6 +6,7 @@ import Link from "next/link";
 import { Loader2, AlertCircle, CheckCircle2, ArrowLeft } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { getSupabaseClient } from "@/lib/supabase";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { useAuth } from "@/contexts/AuthContext";
 
 function GoogleCallbackInner() {
@@ -77,7 +78,7 @@ function GoogleCallbackInner() {
 
         let savedRedirect: string | null = null;
         try {
-          savedRedirect = sessionStorage.getItem("katasphere_oauth_redirect");
+          savedRedirect = sanitizeRedirectPath(sessionStorage.getItem("katasphere_oauth_redirect"));
           sessionStorage.removeItem("katasphere_oauth_redirect");
         } catch {}
 

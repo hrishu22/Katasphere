@@ -30,4 +30,7 @@ public interface ContestSubmissionRepository extends JpaRepository<ContestSubmis
 
     @Query("SELECT COUNT(DISTINCT cs.problem) FROM ContestSubmission cs WHERE cs.participant = :participant AND cs.verdict = 'ACCEPTED'")
     long countSolvedProblems(@Param("participant") ContestParticipant participant);
+
+    @Query("SELECT cs.participant.id, COUNT(DISTINCT cs.problem.id) FROM ContestSubmission cs WHERE cs.participant.id IN :participantIds AND cs.verdict = 'ACCEPTED' GROUP BY cs.participant.id")
+    List<Object[]> countSolvedProblemsByParticipantIds(@Param("participantIds") java.util.Collection<UUID> participantIds);
 }

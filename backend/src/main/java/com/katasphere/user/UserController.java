@@ -20,15 +20,18 @@ public class UserController {
     private final AuthService authService;
     private final UserRepository userRepository;
     private final UserDashboardService userDashboardService;
+    private final boolean billingDemoModeEnabled;
 
     public UserController(
         AuthService authService,
         UserRepository userRepository,
-        UserDashboardService userDashboardService
+        UserDashboardService userDashboardService,
+        @org.springframework.beans.factory.annotation.Value("${katasphere.billing.demo-mode-enabled:true}") boolean billingDemoModeEnabled
     ) {
         this.authService = authService;
         this.userRepository = userRepository;
         this.userDashboardService = userDashboardService;
+        this.billingDemoModeEnabled = billingDemoModeEnabled;
     }
 
     @GetMapping("/me")
@@ -68,6 +71,10 @@ public class UserController {
 
     @PostMapping("/upgrade-premium")
     public ResponseEntity<ApiResponse<UserDto>> upgradeToPremium(HttpServletRequest request) {
+        if (!billingDemoModeEnabled) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ApiResponse.error("Direct plan self-upgrade is disabled in production. Complete payment via verified checkout."));
+        }
         UUID userId = resolveUserId(request);
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -89,6 +96,10 @@ public class UserController {
 
     @PostMapping("/toggle-premium")
     public ResponseEntity<ApiResponse<UserDto>> togglePremium(HttpServletRequest request) {
+        if (!billingDemoModeEnabled) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(ApiResponse.error("Demo subscription toggling is disabled in production."));
+        }
         UUID userId = resolveUserId(request);
         if (userId == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

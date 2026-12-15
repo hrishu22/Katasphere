@@ -1,6 +1,7 @@
 package com.katasphere.execution.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
 
@@ -10,13 +11,17 @@ public final class TraceDtos {
 
     public record TraceCodeRequest(
         @NotBlank(message = "Code is required")
+        @Size(max = 32768, message = "Code exceeds maximum size of 32 KB")
         String code,
 
         @NotBlank(message = "Language is required")
+        @Size(max = 32)
         String language,
 
+        @Size(max = 4096, message = "Input exceeds maximum size of 4 KB")
         String input,
 
+        @Size(max = 128)
         String problemSlug
     ) {}
 

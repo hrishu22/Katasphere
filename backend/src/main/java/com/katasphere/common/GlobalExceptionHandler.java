@@ -47,6 +47,18 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<ErrorResponse> handleIllegalState(IllegalStateException ex) {
+        String requestId = UUID.randomUUID().toString();
+        log.warn("Illegal state [req={}]: {}", requestId, ex.getMessage());
+        ErrorResponse response = ErrorResponse.of(
+            "CONFLICT",
+            ex.getMessage(),
+            requestId
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
+    }
+
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> handleHttpMessageNotReadable(org.springframework.http.converter.HttpMessageNotReadableException ex) {
         String requestId = UUID.randomUUID().toString();

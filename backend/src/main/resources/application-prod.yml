@@ -27,3 +27,7 @@ logging:
     com.katasphere: INFO
     org.springframework.security: WARN
     org.flywaydb: INFO
+
+katasphere:
+  billing:
+    demo-mode-enabled: ${BILLING_DEMO_MODE:false}

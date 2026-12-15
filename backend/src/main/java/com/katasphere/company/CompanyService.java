@@ -1,10 +1,12 @@
 package com.katasphere.company;
 
+import com.katasphere.config.CacheConfig;
 import com.katasphere.problem.Problem;
 import com.katasphere.problem.ProblemRepository;
 import com.katasphere.tag.Tag;
 import com.katasphere.user.User;
 import jakarta.persistence.criteria.Join;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +33,7 @@ public class CompanyService {
         this.problemRepository = problemRepository;
     }
 
+    @Cacheable(cacheNames = CacheConfig.COMPANY_CATALOG, key = "'all'")
     @Transactional(readOnly = true)
     public List<CompanySummaryDto> getAllCompanies() {
         List<CompanySummaryDto> result = new ArrayList<>();

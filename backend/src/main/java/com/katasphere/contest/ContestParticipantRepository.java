@@ -34,4 +34,13 @@ public interface ContestParticipantRepository extends JpaRepository<ContestParti
     /** Count of distinct (unique) students who have participated across all contests of a college. */
     @Query("SELECT COUNT(DISTINCT cp.user.id) FROM ContestParticipant cp WHERE cp.contest.tenantId = :collegeId OR LOWER(cp.contest.collegeName) = LOWER(:collegeName)")
     long countDistinctUsersByCollege(@Param("collegeId") UUID collegeId, @Param("collegeName") String collegeName);
+
+    @Query("SELECT cp FROM ContestParticipant cp JOIN FETCH cp.user JOIN FETCH cp.contest ORDER BY cp.totalScore DESC, cp.penaltySeconds ASC")
+    List<ContestParticipant> findAllWithUserAndContest();
+
+    @Query("SELECT cp FROM ContestParticipant cp JOIN FETCH cp.user WHERE cp.contest.id IN :contestIds ORDER BY cp.totalScore DESC, cp.penaltySeconds ASC")
+    List<ContestParticipant> findLeaderboardByContestIds(@Param("contestIds") java.util.Collection<UUID> contestIds);
+
+    @Query("SELECT cp.contest.id, COUNT(cp) FROM ContestParticipant cp WHERE cp.contest.id IN :contestIds GROUP BY cp.contest.id")
+    List<Object[]> countByContestIds(@Param("contestIds") java.util.Collection<UUID> contestIds);
 }

@@ -1,6 +1,9 @@
 package com.katasphere.auth;
 
 import com.katasphere.user.UserRepository;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,17 +24,20 @@ public class OtpService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final Environment environment;
 
     public OtpService(
         EmailOtpRepository emailOtpRepository,
         UserRepository userRepository,
         PasswordEncoder passwordEncoder,
-        EmailService emailService
+        EmailService emailService,
+        Environment environment
     ) {
         this.emailOtpRepository = emailOtpRepository;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.emailService = emailService;
+        this.environment = environment;
     }
 
     @Transactional
@@ -77,14 +83,28 @@ public class OtpService {
             OTP_EXPIRY_MINUTES
         );
 
+        boolean allowDevPreview = environment.acceptsProfiles(Profiles.of("local", "test"));
+        if (!delivery.sentExternally() && !allowDevPreview) {
+            throw new IllegalStateException(
+                "Email delivery service is not configured on the server. Please contact support or configure RESEND_API_KEY / SMTP credentials."
+            );
+        }
+
         return new AuthDtos.SendOtpResponse(
             normalizedEmail,
             purpose,
             OTP_EXPIRY_MINUTES * 60,
             delivery.channel(),
             delivery.notice(),
-            delivery.sentExternally() ? null : code
+            (delivery.sentExternally() || !allowDevPreview) ? null : code
         );
+    }
+
+    /** Periodically purge expired OTP records so email_otps stays compact. */
+    @Scheduled(cron = "0 0 * * * *")
+    @Transactional
+    public void purgeExpiredOtps() {
+        emailOtpRepository.deleteByExpiresAtBefore(Instant.now().minus(Duration.ofHours(1)));
     }
 
     @Transactional(noRollbackFor = IllegalArgumentException.class)

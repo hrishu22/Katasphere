@@ -15,4 +15,7 @@ public interface ProblemRepository extends JpaRepository<Problem, UUID>, JpaSpec
 
     @Query("SELECT COUNT(p) FROM Problem p WHERE UPPER(p.difficulty) = UPPER(:difficulty)")
     long countByDifficulty(@Param("difficulty") String difficulty);
+
+    @Query("SELECT UPPER(p.difficulty), COUNT(p) FROM Problem p GROUP BY UPPER(p.difficulty)")
+    java.util.List<Object[]> countGroupedByDifficulty();
 }

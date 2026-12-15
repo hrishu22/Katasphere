@@ -1,36 +1,34 @@
 package com.katasphere.contest;
 
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.college.College;
 import com.katasphere.college.CollegeService;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.contest.dto.*;
 import com.katasphere.user.User;
-import com.katasphere.user.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/admin/contests")
 public class AdminContestController {
 
     private final ContestService contestService;
-    private final UserRepository userRepository;
+    private final CurrentUserResolver currentUserResolver;
     private final CollegeService collegeService;
 
     public AdminContestController(
         ContestService contestService,
-        UserRepository userRepository,
+        CurrentUserResolver currentUserResolver,
         CollegeService collegeService
     ) {
         this.contestService = contestService;
-        this.userRepository = userRepository;
+        this.currentUserResolver = currentUserResolver;
         this.collegeService = collegeService;
     }
 
@@ -193,8 +191,10 @@ public class AdminContestController {
         try {
             contestService.requireManageable(slug, user); // tenant isolation
             String csvContent = contestService.generateGradebookCsv(slug);
+            String safeSlug = slug.replaceAll("[^a-zA-Z0-9_-]", "");
+            if (safeSlug.isBlank()) safeSlug = "contest";
             return ResponseEntity.ok()
-                .header("Content-Disposition", "attachment; filename=\"gradebook-" + slug + ".csv\"")
+                .header("Content-Disposition", "attachment; filename=\"gradebook-" + safeSlug + ".csv\"")
                 .header("Content-Type", "text/csv; charset=UTF-8")
                 .body(csvContent);
         } catch (IllegalArgumentException e) {
@@ -203,15 +203,6 @@ public class AdminContestController {
     }
 
     private User resolveCurrentUser(HttpServletRequest request) {
-        Object attrUserId = request.getAttribute("USER_ID");
-        if (attrUserId instanceof UUID uuid) {
-            return userRepository.findById(uuid).orElse(null);
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") != null) {
-            UUID userId = (UUID) session.getAttribute("USER_ID");
-            return userRepository.findById(userId).orElse(null);
-        }
-        return null;
+        return currentUserResolver.resolveUser(request);
     }
 }

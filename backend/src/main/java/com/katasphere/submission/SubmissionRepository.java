@@ -36,4 +36,16 @@ public interface SubmissionRepository extends JpaRepository<Submission, UUID> {
 
     @Query("SELECT DISTINCT s.problem.slug FROM Submission s WHERE s.user = :user AND s.verdict = 'ACCEPTED'")
     List<String> findDistinctSolvedProblemSlugsByUser(@Param("user") User user);
+
+    @Query("SELECT UPPER(s.problem.difficulty), COUNT(DISTINCT s.problem.id) FROM Submission s WHERE s.user = :user AND s.verdict = 'ACCEPTED' GROUP BY UPPER(s.problem.difficulty)")
+    List<Object[]> countDistinctSolvedByDifficultyForUser(@Param("user") User user);
+
+    @Query("SELECT UPPER(s.verdict), COUNT(s) FROM Submission s WHERE s.user = :user GROUP BY UPPER(s.verdict)")
+    List<Object[]> countByVerdictForUser(@Param("user") User user);
+
+    @Query("SELECT s.user.id, COUNT(s) FROM Submission s GROUP BY s.user.id")
+    List<Object[]> countTotalSubmissionsGroupedByUser();
+
+    @Query("SELECT s.user.id, COUNT(DISTINCT s.problem.id) FROM Submission s WHERE s.verdict = 'ACCEPTED' GROUP BY s.user.id")
+    List<Object[]> countDistinctSolvedGroupedByUser();
 }

@@ -6,6 +6,7 @@ import {
   getAllProblemSlugs,
   type ProblemDetail,
 } from "@/lib/problem-catalog-data";
+import { safeJsonLd } from "@/lib/security";
 
 interface PageProps {
   params: {
@@ -136,7 +137,7 @@ export default async function ProblemPage({ params }: PageProps) {
       {jsonLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+          dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd) }}
         />
       )}
       <ProblemWorkspace slug={params.slug} initialProblem={problem} />

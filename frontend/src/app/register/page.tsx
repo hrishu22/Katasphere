@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { getCollegeSuggestions } from "@/lib/contest-api";
 import { getApiBaseUrl } from "@/lib/api-client";
+import { sanitizeRedirectPath } from "@/lib/security";
 import { CollegeSuggestionDto } from "@/types/contest";
 import { AppShell } from "@/components/layout/AppShell";
 import {
@@ -28,7 +29,9 @@ import {
 function RegisterForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const explicitRedirect = searchParams?.get("redirect") || searchParams?.get("returnTo");
+  const explicitRedirect = sanitizeRedirectPath(
+    searchParams?.get("redirect") || searchParams?.get("returnTo")
+  );
   const roleParam = searchParams?.get("role");
   const initialAccountType: "USER" | "COLLEGE_STUDENT" | "COLLEGE_ADMIN" =
     roleParam === "admin"

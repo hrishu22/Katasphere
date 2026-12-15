@@ -28,7 +28,7 @@ public class ProblemService {
     }
 
     @Cacheable(cacheNames = CacheConfig.PROBLEM_LIST,
-        key = "T(java.util.Objects).hash(#difficulty, #tagSlug, #search, #page, #size, #sortBy, #sortDir)")
+        key = "(#difficulty?:'') + '|' + (#tagSlug?:'') + '|' + (#search?:'') + '|' + #page + '|' + #size + '|' + (#sortBy?:'') + '|' + (#sortDir?:'')")
     @Transactional(readOnly = true)
     public Page<ProblemSummaryDto> getProblems(
         String difficulty,
@@ -39,6 +39,8 @@ public class ProblemService {
         String sortBy,
         String sortDir
     ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.min(Math.max(1, size), 100);
         Specification<Problem> spec = Specification.where(null);
 
         if (difficulty != null && !difficulty.isBlank() && !difficulty.equalsIgnoreCase("ALL")) {
@@ -65,9 +67,24 @@ public class ProblemService {
             ? sortBy
             : "title";
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortField));
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(direction, sortField));
 
         return problemRepository.findAll(spec, pageable).map(ProblemSummaryDto::fromEntity);
+    }
+
+    @Cacheable(cacheNames = CacheConfig.PROBLEM_STATS, key = "'difficultyCounts'")
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Long> getDifficultyCounts() {
+        java.util.Map<String, Long> counts = new java.util.HashMap<>();
+        long total = 0;
+        for (Object[] row : problemRepository.countGroupedByDifficulty()) {
+            String diff = row[0] != null ? row[0].toString().toUpperCase() : "UNKNOWN";
+            long cnt = ((Number) row[1]).longValue();
+            counts.put(diff, cnt);
+            total += cnt;
+        }
+        counts.put("TOTAL", total);
+        return java.util.Collections.unmodifiableMap(counts);
     }
 
     @Cacheable(cacheNames = CacheConfig.PROBLEM_DETAIL, key = "#slug")

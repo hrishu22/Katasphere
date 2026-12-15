@@ -3,15 +3,17 @@ package com.katasphere.config;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
-import org.springframework.cache.caffeine.CaffeineCacheManager;
+import org.springframework.cache.caffeine.CaffeineCache;
+import org.springframework.cache.support.SimpleCacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
+import java.util.List;
 
 /**
- * In-process cache for read-heavy, rarely-changing data (problem catalogue, tags).
- * Single-instance friendly; swap for Redis when the backend is scaled horizontally.
+ * Multi-tier in-process Caffeine caching with per-domain TTLs & bounded sizes.
+ * Swap CacheManager for RedisCacheManager when scaling horizontally across multiple nodes.
  */
 @Configuration
 @EnableCaching
@@ -19,15 +21,37 @@ public class CacheConfig {
 
     public static final String PROBLEM_LIST = "problemList";
     public static final String PROBLEM_DETAIL = "problemDetail";
+    public static final String PROBLEM_STATS = "problemStats";
     public static final String TAGS = "tags";
+    public static final String COLLEGE_SUGGESTIONS = "collegeSuggestions";
+    public static final String COLLEGE_PLANS = "collegePlans";
+    public static final String COMPANY_CATALOG = "companyCatalog";
+    public static final String CONTEST_LEADERBOARD = "contestLeaderboard";
 
     @Bean
     public CacheManager cacheManager() {
-        CaffeineCacheManager manager = new CaffeineCacheManager(PROBLEM_LIST, PROBLEM_DETAIL, TAGS);
-        manager.setCaffeine(Caffeine.newBuilder()
-            .maximumSize(2_000)
-            .expireAfterWrite(Duration.ofMinutes(10))
-            .recordStats());
+        SimpleCacheManager manager = new SimpleCacheManager();
+        manager.setCaches(List.of(
+            buildCache(PROBLEM_LIST, 500, Duration.ofMinutes(10)),
+            buildCache(PROBLEM_DETAIL, 500, Duration.ofMinutes(15)),
+            buildCache(PROBLEM_STATS, 16, Duration.ofMinutes(30)),
+            buildCache(TAGS, 16, Duration.ofMinutes(30)),
+            buildCache(COLLEGE_SUGGESTIONS, 128, Duration.ofMinutes(5)),
+            buildCache(COLLEGE_PLANS, 8, Duration.ofMinutes(60)),
+            buildCache(COMPANY_CATALOG, 64, Duration.ofMinutes(15)),
+            buildCache(CONTEST_LEADERBOARD, 256, Duration.ofSeconds(5))
+        ));
         return manager;
+    }
+
+    private CaffeineCache buildCache(String name, long maxSize, Duration ttl) {
+        return new CaffeineCache(
+            name,
+            Caffeine.newBuilder()
+                .maximumSize(maxSize)
+                .expireAfterWrite(ttl)
+                .recordStats()
+                .build()
+        );
     }
 }

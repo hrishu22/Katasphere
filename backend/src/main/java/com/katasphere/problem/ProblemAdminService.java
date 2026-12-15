@@ -36,6 +36,7 @@ public class ProblemAdminService {
     @org.springframework.cache.annotation.Caching(evict = {
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_LIST, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_DETAIL, allEntries = true),
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_STATS, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true)
     })
     public ProblemDetailDto createOrUpdateProblem(CreateProblemRequest request) {
@@ -120,6 +121,7 @@ public class ProblemAdminService {
     @org.springframework.cache.annotation.Caching(evict = {
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_LIST, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_DETAIL, allEntries = true),
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_STATS, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true)
     })
     public List<ProblemDetailDto> importProblemsBatch(List<CreateProblemRequest> requests) {

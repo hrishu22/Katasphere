@@ -1,26 +1,24 @@
 package com.katasphere.company;
 
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.user.User;
-import com.katasphere.user.UserRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/companies")
 public class CompanyController {
 
     private final CompanyService companyService;
-    private final UserRepository userRepository;
+    private final CurrentUserResolver currentUserResolver;
 
-    public CompanyController(CompanyService companyService, UserRepository userRepository) {
+    public CompanyController(CompanyService companyService, CurrentUserResolver currentUserResolver) {
         this.companyService = companyService;
-        this.userRepository = userRepository;
+        this.currentUserResolver = currentUserResolver;
     }
 
     @GetMapping
@@ -34,21 +32,8 @@ public class CompanyController {
         @PathVariable String slug,
         HttpServletRequest request
     ) {
-        User user = resolveCurrentUser(request);
+        User user = currentUserResolver.resolveUser(request);
         CompanyDetailDto detail = companyService.getCompanyDetails(slug, user);
         return ResponseEntity.ok(ApiResponse.ok("Company details retrieved", detail));
-    }
-
-    private User resolveCurrentUser(HttpServletRequest request) {
-        Object attr = request.getAttribute("USER_ID");
-        if (attr instanceof UUID uuid) {
-            return userRepository.findById(uuid).orElse(null);
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") != null) {
-            UUID userId = (UUID) session.getAttribute("USER_ID");
-            return userRepository.findById(userId).orElse(null);
-        }
-        return null;
     }
 }
