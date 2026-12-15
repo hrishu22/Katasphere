@@ -174,6 +174,7 @@ export interface CollegeAdminDto {
   country: string;
   linkedStudents: number;
   totalContests: number;
+  uniqueCandidatesEvaluated?: number;
   planCode: string;
   planName: string;
   contestQuotaTotal: number;
@@ -342,6 +343,7 @@ export interface CollegeAdminDashboardDto {
   upcomingContestsCount: number;
   completedContestsCount: number;
   totalParticipations: number;
+  uniqueCandidatesEvaluated?: number;
   averageScorePercent: number;
   totalCheatIncidents: number;
   criticalDisqualifiedCount: number;

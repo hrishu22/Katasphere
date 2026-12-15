@@ -350,19 +350,19 @@ export function CollegeAdminDashboardView() {
 
         <div className="p-5 rounded-2xl bg-surface border border-surface-border shadow-sm">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span className="font-semibold">Total Participations &amp; Avg Score</span>
+            <span className="font-semibold">Total Candidates Evaluated</span>
             <Award className="h-4 w-4 text-emerald-400" />
           </div>
           <div className="mt-2 flex items-baseline gap-2.5">
             <span className="text-3xl font-extrabold text-foreground">
-              {data.totalParticipations}
+              {data.uniqueCandidatesEvaluated ?? data.totalParticipations}
             </span>
             <span className="text-sm font-bold text-emerald-400">
               ({data.averageScorePercent}% avg score)
             </span>
           </div>
           <div className="mt-1 text-[11px] text-slate-400">
-            Across all graded college examinations
+            Unique students evaluated &bull; {data.totalParticipations} total exam attempt{data.totalParticipations === 1 ? "" : "s"}
           </div>
         </div>
 

@@ -322,6 +322,13 @@ export async function linkStudentCollege(payload: LinkCollegePayload): Promise<S
   return res.data;
 }
 
+export async function unlinkStudentCollege(): Promise<void> {
+  await apiClient<ApiResponse<null>>("/api/v1/colleges/me/link", {
+    method: "DELETE",
+  });
+  invalidateApiCache();
+}
+
 export async function getStudentExamDashboard(): Promise<StudentExamDashboardDto> {
   const res = await apiClient<ApiResponse<StudentExamDashboardDto>>("/api/v1/colleges/me/exams", {
     cacheTtlMs: 8000,

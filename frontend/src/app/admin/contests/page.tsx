@@ -552,7 +552,7 @@ export default function AdminContestsPage() {
   // Compute aggregate stats
   const totalExams = contests.length;
   const activeExams = contests.filter((c) => c.status === "ACTIVE").length;
-  const totalStudents = contests.reduce((acc, c) => acc + (c.totalParticipants || 0), 0);
+  const totalUniqueCandidatesEvaluated = adminCollege?.uniqueCandidatesEvaluated ?? 0;
 
   if (authLoading || !isCollegeAdmin) {
     return (
@@ -981,8 +981,10 @@ export default function AdminContestsPage() {
               <span className="text-xs font-semibold text-slate-400">Total Candidates Evaluated</span>
               <Users className="h-4 w-4 text-purple-400" />
             </div>
-            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-foreground">{totalStudents}</div>
-            <span className="text-[11px] text-slate-500">Enrolled student submissions</span>
+            <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-foreground">
+              {totalUniqueCandidatesEvaluated}
+            </div>
+            <span className="text-[11px] text-slate-500">Unique students evaluated across contests</span>
           </div>
         </div>
 

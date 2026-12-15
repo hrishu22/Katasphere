@@ -131,7 +131,7 @@ public class CollegeService {
             admin.setRole("COLLEGE_ADMIN");
             userRepository.save(admin);
         }
-        return CollegeAdminDto.from(c, 0, 0);
+        return CollegeAdminDto.from(c, 0, 0, 0);
     }
 
     private College requireVerifiedCollegeAdmin(User admin) {
@@ -439,6 +439,7 @@ public class CollegeService {
             upcomingContestsCount,
             completedContestsCount,
             totalParticipations,
+            studentParticipationMap.size(),
             overallAvgPct,
             totalCheatIncidents,
             criticalDisqualifiedCount,
@@ -456,6 +457,14 @@ public class CollegeService {
     public StudentCollegeDto linkStudent(User student, LinkCollegeRequest req) {
         if (collegeRepository.findByAdminUserId(student.getId()).isPresent()) {
             throw new IllegalStateException("College administrator accounts cannot enrol as students.");
+        }
+
+        // Enforce rules 2 & 3: once registered with a school/college, user cannot update roll no / school details
+        // or register with another school/college in parallel until they disassociate from their current institution.
+        if (student.getCollegeId() != null) {
+            throw new IllegalStateException(
+                "You are already registered with a school/college. Roll number and school details cannot be edited once registered, and you cannot register for another school/college in parallel. Please remove/disassociate your current school first."
+            );
         }
 
         if (req.rollNumber() == null || req.rollNumber().isBlank()) {
@@ -481,11 +490,37 @@ public class CollegeService {
         student.setCollegeRollNumber(blankToNull(req.rollNumber()));
         student.setTenureStartYear(req.tenureStartYear());
         student.setTenureEndYear(req.tenureEndYear());
-        if (!"ADMIN".equalsIgnoreCase(student.getRole()) && !"COLLEGE_ADMIN".equalsIgnoreCase(student.getRole())) {
+        if (!"ADMIN".equalsIgnoreCase(student.getRole())
+            && !"COLLEGE_ADMIN".equalsIgnoreCase(student.getRole())
+            && !"POWER_USER".equalsIgnoreCase(student.getRole())) {
             student.setRole("COLLEGE_STUDENT");
         }
         userRepository.save(student);
         return toStudentDto(c, student);
+    }
+
+    /**
+     * Disassociates a student from their currently registered school/college, clearing their
+     * college affiliation, roll number, and tenure so they return to normal user status and
+     * may register with another school/college if desired.
+     */
+    @Transactional
+    public void unlinkStudent(User student) {
+        if (collegeRepository.findByAdminUserId(student.getId()).isPresent()) {
+            throw new IllegalStateException("College administrator accounts cannot disassociate via student unlink.");
+        }
+        if (student.getCollegeId() == null) {
+            throw new IllegalArgumentException("Your account is not currently associated with any school or college.");
+        }
+
+        student.setCollegeId(null);
+        student.setCollegeRollNumber(null);
+        student.setTenureStartYear(null);
+        student.setTenureEndYear(null);
+        if ("COLLEGE_STUDENT".equalsIgnoreCase(student.getRole())) {
+            student.setRole(student.isPremium() ? "PREMIUM" : "USER");
+        }
+        userRepository.save(student);
     }
 
     @Transactional(readOnly = true)
@@ -616,11 +651,13 @@ public class CollegeService {
     }
 
     private CollegeAdminDto toAdminDto(College c) {
-        return CollegeAdminDto.from(c, userRepository.countByCollegeId(c.getId()), contestRepository.countByCollege(c.getId(), c.getName()));
+        long linkedStudents = userRepository.countByCollegeId(c.getId());
+        long totalContests = contestRepository.countByCollege(c.getId(), c.getName());
+        long uniqueCandidates = participantRepository.countDistinctUsersByCollege(c.getId(), c.getName());
+        return CollegeAdminDto.from(c, linkedStudents, totalContests, uniqueCandidates);
     }
 
     private StudentCollegeDto toStudentDto(College c, User student) {
-        long linkedStudents = userRepository.countByCollegeId(c.getId());
         long totalContests = contestRepository.countByCollege(c.getId(), c.getName());
         return new StudentCollegeDto(
             c.getId(),
@@ -635,7 +672,7 @@ public class CollegeService {
             c.getState(),
             c.getCountry(),
             c.getExpectedStudents(),
-            linkedStudents,
+            0L, // Linked students count is hidden from registered students
             totalContests,
             student.getCollegeRollNumber(),
             student.getTenureStartYear(),

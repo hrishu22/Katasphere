@@ -100,6 +100,7 @@ public final class CollegeDtos {
         String country,
         long linkedStudents,
         long totalContests,
+        long uniqueCandidatesEvaluated,
         String planCode,
         String planName,
         int contestQuotaTotal,
@@ -109,7 +110,7 @@ public final class CollegeDtos {
         Instant planExpiresAt,
         Instant createdAt
     ) {
-        public static CollegeAdminDto from(College c, long linkedStudents, long totalContests) {
+        public static CollegeAdminDto from(College c, long linkedStudents, long totalContests, long uniqueCandidatesEvaluated) {
             int topUpRate = switch (c.getPlanCode() == null ? "NONE" : c.getPlanCode().toUpperCase()) {
                 case "CAMPUS_YEARLY" -> 349;
                 case "GROWTH_MONTHLY" -> 399;
@@ -130,6 +131,7 @@ public final class CollegeDtos {
                 c.getCountry(),
                 linkedStudents,
                 totalContests,
+                uniqueCandidatesEvaluated,
                 c.getPlanCode(),
                 c.getPlanName(),
                 c.getContestQuotaTotal(),
@@ -302,6 +304,7 @@ public final class CollegeDtos {
         long upcomingContestsCount,
         long completedContestsCount,
         long totalParticipations,
+        long uniqueCandidatesEvaluated,
         double averageScorePercent,
         long totalCheatIncidents,
         long criticalDisqualifiedCount,

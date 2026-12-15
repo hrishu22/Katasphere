@@ -145,6 +145,19 @@ public class CollegeController {
         }
     }
 
+    /** Student disassociates / removes their currently linked school or college. */
+    @DeleteMapping("/me/link")
+    public ResponseEntity<ApiResponse<Void>> unlink(HttpServletRequest request) {
+        User user = resolveCurrentUser(request);
+        if (user == null) return unauthorized();
+        try {
+            collegeService.unlinkStudent(user);
+            return ResponseEntity.ok(ApiResponse.ok("School/college association removed successfully", null));
+        } catch (IllegalStateException | IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(ApiResponse.error(e.getMessage()));
+        }
+    }
+
     /** Student: upcoming / live / past exams with own score and rank. */
     @GetMapping("/me/exams")
     public ResponseEntity<ApiResponse<StudentExamDashboardDto>> exams(HttpServletRequest request) {

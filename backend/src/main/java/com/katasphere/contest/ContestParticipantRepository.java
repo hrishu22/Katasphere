@@ -30,4 +30,8 @@ public interface ContestParticipantRepository extends JpaRepository<ContestParti
     /** Rank = 1 + number of participants strictly ahead (score desc, penalty asc). */
     @Query("SELECT COUNT(cp) FROM ContestParticipant cp WHERE cp.contest = :contest AND (cp.totalScore > :score OR (cp.totalScore = :score AND cp.penaltySeconds < :penalty))")
     long countAhead(@Param("contest") Contest contest, @Param("score") int score, @Param("penalty") int penalty);
+
+    /** Count of distinct (unique) students who have participated across all contests of a college. */
+    @Query("SELECT COUNT(DISTINCT cp.user.id) FROM ContestParticipant cp WHERE cp.contest.tenantId = :collegeId OR LOWER(cp.contest.collegeName) = LOWER(:collegeName)")
+    long countDistinctUsersByCollege(@Param("collegeId") UUID collegeId, @Param("collegeName") String collegeName);
 }

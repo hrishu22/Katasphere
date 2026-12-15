@@ -10,6 +10,7 @@ import {
   registerCollege,
   updateMyCollege,
   linkStudentCollege,
+  unlinkStudentCollege,
   getStudentExamDashboard,
   getCollegeSuggestions,
   getCollegePlans,
@@ -51,6 +52,8 @@ import {
   Award,
   Sparkles,
   FileCode2,
+  Trash2,
+  Lock,
 } from "lucide-react";
 
 export default function ProfilePage() {
@@ -75,9 +78,10 @@ export default function ProfilePage() {
   const [linkStartYear, setLinkStartYear] = useState<number>(currentYear - 2);
   const [linkEndYear, setLinkEndYear] = useState<number>(currentYear + 2);
   const [linking, setLinking] = useState(false);
+  const [unlinking, setUnlinking] = useState(false);
+  const [confirmUnlink, setConfirmUnlink] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkSuccess, setLinkSuccess] = useState<string | null>(null);
-  const [editingStudentLink, setEditingStudentLink] = useState(false);
 
   // Admin register / edit college form state
   const [editingCollege, setEditingCollege] = useState(false);
@@ -311,7 +315,7 @@ export default function ProfilePage() {
         tenureEndYear: Number(linkEndYear),
       });
       setStudentCollege(linked);
-      setEditingStudentLink(false);
+      setConfirmUnlink(false);
       await refreshUser();
       if (linked.isTenureExpired) {
         setStudentMode(false);
@@ -333,6 +337,33 @@ export default function ProfilePage() {
       );
     } finally {
       setLinking(false);
+    }
+  };
+
+  const handleUnlinkStudent = async () => {
+    setLinkError(null);
+    setLinkSuccess(null);
+    setUnlinking(true);
+    try {
+      const removedName = studentCollege?.name || "your school/college";
+      await unlinkStudentCollege();
+      setStudentCollege(null);
+      setExamDashboard(null);
+      setConfirmUnlink(false);
+      setLinkName("");
+      setLinkCode("");
+      setLinkRoll("");
+      setLinkStartYear(currentYear - 2);
+      setLinkEndYear(currentYear + 2);
+      setStudentMode(false);
+      await refreshUser();
+      setLinkSuccess(
+        `Disassociated from ${removedName}. Your account is now a normal user profile, and you may register for another school or college below.`
+      );
+    } catch (err: any) {
+      setLinkError(err.message || "Failed to remove school/college association.");
+    } finally {
+      setUnlinking(false);
     }
   };
 
@@ -421,13 +452,14 @@ export default function ProfilePage() {
               </div>
             </div>
 
-            {adminCollege && (
+            {adminCollege ? (
               <div className="p-3.5 rounded-2xl bg-brand-500/10 border border-brand-500/30 flex items-center gap-3">
                 <div>
                   <span className="text-[10px] uppercase tracking-wider font-bold text-brand-300 block">
-                    College Unique ID
+                    Associated Institution • College ID
                   </span>
-                  <span className="font-mono text-lg font-extrabold text-foreground tracking-wider">
+                  <span className="text-xs font-bold text-foreground block">{adminCollege.name}</span>
+                  <span className="font-mono text-base font-extrabold text-brand-400 tracking-wider">
                     {adminCollege.collegeCode}
                   </span>
                 </div>
@@ -442,6 +474,29 @@ export default function ProfilePage() {
                     <Copy className="h-4 w-4 text-brand-400" />
                   )}
                 </button>
+              </div>
+            ) : studentCollege ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-3 max-w-sm">
+                <div className="h-10 w-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                  <GraduationCap className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400 block">
+                    Associated School / College
+                  </span>
+                  <span className="text-sm font-extrabold text-foreground truncate block">
+                    {studentCollege.name}
+                  </span>
+                  <span className="text-[11px] font-mono text-slate-400 block truncate">
+                    ID: {studentCollege.collegeCode}
+                    {studentCollege.rollNumber ? ` • Roll: ${studentCollege.rollNumber}` : ""}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-2xl bg-surface-subtle border border-surface-border flex items-center gap-2.5 text-xs text-slate-400">
+                <Building2 className="h-4 w-4 text-slate-500 shrink-0" />
+                <span>No school / college associated</span>
               </div>
             )}
           </div>
@@ -984,22 +1039,64 @@ export default function ProfilePage() {
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
 
-                  <button
-                    onClick={() => {
-                      setLinkError(null);
-                      setLinkSuccess(null);
-                      setEditingStudentLink(!editingStudentLink);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-surface-subtle hover:bg-surface-border border border-surface-border text-xs font-semibold text-foreground transition"
-                  >
-                    <Edit3 className="h-3.5 w-3.5 text-brand-400" />
-                    <span>{editingStudentLink ? "Close Editor" : "Update Student Details"}</span>
-                  </button>
+                  {!confirmUnlink ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkError(null);
+                        setLinkSuccess(null);
+                        setConfirmUnlink(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs font-bold text-rose-400 transition"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Remove / Disassociate School</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-2 p-1.5 rounded-xl bg-rose-500/10 border border-rose-500/35">
+                      <button
+                        type="button"
+                        disabled={unlinking}
+                        onClick={handleUnlinkStudent}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition disabled:opacity-50"
+                      >
+                        {unlinking ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Confirm Disassociate</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={unlinking}
+                        onClick={() => setConfirmUnlink(false)}
+                        className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-foreground transition"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Full College Details Grid for Candidate */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-surface-border text-xs">
+              {/* Locked Notice: Roll No & School Details Cannot Be Edited Once Registered */}
+              <div className="p-3.5 rounded-2xl bg-background/80 border border-surface-border flex items-start gap-2.5 text-xs text-slate-400">
+                <Lock className="h-4 w-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  Your associated school/college details (<strong>{studentCollege.name}</strong>, Roll No.{" "}
+                  <strong className="font-mono text-foreground">{studentCollege.rollNumber || "—"}</strong>, Tenure{" "}
+                  <strong>
+                    {studentCollege.tenureStartYear ? `${studentCollege.tenureStartYear}–` : ""}
+                    {studentCollege.tenureEndYear || "—"}
+                  </strong>
+                  ) are locked once registered and cannot be edited. To register with a different school or college, first click{" "}
+                  <strong className="text-rose-400">Remove / Disassociate School</strong> above.
+                </span>
+              </div>
+
+              {/* College Details Grid for Candidate (Linked Students Count Hidden from Students) */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-surface-border text-xs">
                 <div className="p-3.5 rounded-2xl bg-background border border-surface-border">
                   <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mb-1">
                     <MapPin className="h-3.5 w-3.5 text-brand-400" />
@@ -1030,19 +1127,6 @@ export default function ProfilePage() {
 
                 <div className="p-3.5 rounded-2xl bg-background border border-surface-border">
                   <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mb-1">
-                    <Users className="h-3.5 w-3.5 text-emerald-400" />
-                    <span>College Cohort</span>
-                  </div>
-                  <div className="font-bold text-foreground">
-                    {studentCollege.linkedStudents ?? 1} Linked Students
-                  </div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    Capacity: {studentCollege.expectedStudents ?? 100} candidates
-                  </div>
-                </div>
-
-                <div className="p-3.5 rounded-2xl bg-background border border-surface-border">
-                  <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mb-1">
                     <Trophy className="h-3.5 w-3.5 text-amber-400" />
                     <span>College Contest History</span>
                   </div>
@@ -1064,141 +1148,18 @@ export default function ProfilePage() {
                 </div>
               </div>
 
+              {linkError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{linkError}</span>
+                </div>
+              )}
+
               {linkSuccess && (
                 <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs flex items-center gap-2">
                   <CheckCircle2 className="h-4 w-4 shrink-0" />
                   <span>{linkSuccess}</span>
                 </div>
-              )}
-
-              {editingStudentLink && (
-                <form
-                  onSubmit={handleLinkStudent}
-                  className="pt-6 border-t border-surface-border space-y-4 text-xs"
-                >
-                  {linkError && (
-                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 flex items-center gap-2">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      <span>{linkError}</span>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="relative">
-                      <label className="block font-semibold text-slate-300 mb-1">College Name *</label>
-                      <input
-                        type="text"
-                        required
-                        value={linkName}
-                        onFocus={() => setShowCollegeDropdown(true)}
-                        onBlur={() => setTimeout(() => setShowCollegeDropdown(false), 180)}
-                        onChange={(e) => {
-                          setLinkName(e.target.value);
-                          setLinkCode("");
-                          setShowCollegeDropdown(true);
-                        }}
-                        placeholder="Type your college name..."
-                        autoComplete="off"
-                        className="w-full px-3.5 py-2 rounded-xl bg-background border border-surface-border text-foreground"
-                      />
-
-                      {showCollegeDropdown && linkName.trim().length >= 3 && filteredCollegeSuggestions.length > 0 && (
-                        <div className="absolute z-30 left-0 right-0 mt-1 max-h-48 overflow-y-auto rounded-xl bg-surface border border-surface-border shadow-2xl divide-y divide-surface-border">
-                          {filteredCollegeSuggestions.slice(0, 8).map((col) => (
-                            <button
-                              key={col.id}
-                              type="button"
-                              onMouseDown={(e) => {
-                                e.preventDefault();
-                                setLinkName(col.name);
-                                setShowCollegeDropdown(false);
-                              }}
-                              className="w-full px-3 py-2 text-left hover:bg-surface-subtle transition flex items-center text-xs"
-                            >
-                              <div className="font-semibold text-foreground truncate">{col.name}</div>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-300 mb-1">Roll No. / Student ID *</label>
-                      <input
-                        type="text"
-                        required
-                        value={linkRoll}
-                        onChange={(e) => setLinkRoll(e.target.value)}
-                        placeholder="e.g. 2026CS1042"
-                        className="w-full px-3.5 py-2 rounded-xl bg-background border border-surface-border text-foreground font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-300 mb-1">College Unique ID *</label>
-                      <input
-                        type="text"
-                        required
-                        value={linkCode}
-                        onChange={(e) => {
-                          const code = e.target.value.toUpperCase();
-                          setLinkCode(code);
-                          const matched = collegeSuggestions.find(
-                            (col) => col.collegeCode.toUpperCase() === code.trim()
-                          );
-                          if (matched) {
-                            setLinkName(matched.name);
-                          }
-                        }}
-                        placeholder="e.g. KS-57BMQ9"
-                        className="w-full px-3.5 py-2 rounded-xl bg-background border border-surface-border text-foreground font-mono uppercase"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block font-semibold text-slate-300 mb-1">
-                        Admission / Tenure Start Year *
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        min={1995}
-                        max={2040}
-                        value={linkStartYear}
-                        onChange={(e) => setLinkStartYear(parseInt(e.target.value) || currentYear - 2)}
-                        className="w-full px-3.5 py-2 rounded-xl bg-background border border-surface-border text-foreground"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-300 mb-1">
-                        Graduation / Tenure Passing Year *{" "}
-                        <span className="text-[11px] font-normal text-slate-400">
-                          (Candidate profile works only during active tenure)
-                        </span>
-                      </label>
-                      <input
-                        type="number"
-                        required
-                        min={1995}
-                        max={2045}
-                        value={linkEndYear}
-                        onChange={(e) => setLinkEndYear(parseInt(e.target.value) || currentYear + 2)}
-                        className="w-full px-3.5 py-2 rounded-xl bg-background border border-surface-border text-foreground"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="submit"
-                      disabled={linking}
-                      className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold transition"
-                    >
-                      {linking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                      <span>Save Student Details</span>
-                    </button>
-                  </div>
-                </form>
               )}
             </div>
 
@@ -1525,27 +1486,81 @@ export default function ProfilePage() {
               </div>
             </div>
           </div>
-        ) : (
+        ) : studentCollege && studentCollege.isTenureExpired ? (
           /* ===================================================================
-             MODE C: USER / EXPIRED TENURE — REGISTER YOURSELF AS A STUDENT
+             MODE C1: EXPIRED TENURE — STILL ASSOCIATED (MUST DISASSOCIATE FIRST)
              =================================================================== */
           <div className="space-y-6">
-            {studentCollege && studentCollege.isTenureExpired && (
-              <div className="p-6 rounded-3xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex items-start gap-4">
-                <div className="h-11 w-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
-                  <GraduationCap className="h-6 w-6" />
+            <div className="p-6 sm:p-8 rounded-3xl bg-amber-500/10 border border-amber-500/30 text-amber-200 space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                <div className="flex items-start gap-4">
+                  <div className="h-11 w-11 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                    <GraduationCap className="h-6 w-6" />
+                  </div>
+                  <div className="space-y-1 text-xs">
+                    <h3 className="text-base font-extrabold text-amber-300">
+                      Associated School / College — Tenure Expired ({studentCollege.tenureStartYear ? `${studentCollege.tenureStartYear}–` : ""}{studentCollege.tenureEndYear})
+                    </h3>
+                    <p className="text-slate-300 leading-relaxed">
+                      Your profile is currently associated with <strong>{studentCollege.name}</strong> ({studentCollege.collegeCode}) with Roll No.{" "}
+                      <strong className="font-mono">{studentCollege.rollNumber || "—"}</strong>. You cannot edit these details or register for another school/college in parallel. Disassociate from this institution first if you want to register with another school or college.
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1 text-xs">
-                  <h3 className="text-base font-extrabold text-amber-300">
-                    Candidate Profile Tenure Expired ({studentCollege.tenureStartYear ? `${studentCollege.tenureStartYear}–` : ""}{studentCollege.tenureEndYear})
-                  </h3>
-                  <p className="text-slate-300 leading-relaxed">
-                    Your registered tenure at <strong>{studentCollege.name}</strong> ({studentCollege.collegeCode}) ended in <strong>{studentCollege.tenureEndYear}</strong>. Because a candidate profile works only during your active college tenure period, the Contests tab and college examination profile are currently deactivated. If you are enrolled in an active degree program, update your student tenure below.
-                  </p>
-                </div>
-              </div>
-            )}
 
+                {!confirmUnlink ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLinkError(null);
+                      setLinkSuccess(null);
+                      setConfirmUnlink(true);
+                    }}
+                    className="self-start shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-xs font-bold text-rose-300 transition"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Remove / Disassociate School</span>
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-2 p-1.5 rounded-xl bg-rose-500/15 border border-rose-500/40 self-start shrink-0">
+                    <button
+                      type="button"
+                      disabled={unlinking}
+                      onClick={handleUnlinkStudent}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition disabled:opacity-50"
+                    >
+                      {unlinking ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      <span>Confirm Disassociate</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={unlinking}
+                      onClick={() => setConfirmUnlink(false)}
+                      className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-foreground transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {linkError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/25 text-rose-400 text-xs flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{linkError}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          /* ===================================================================
+             MODE C2: UNLINKED USER — REGISTER YOURSELF AS A STUDENT
+             =================================================================== */
+          <div className="space-y-6">
             <div className="rounded-3xl bg-surface border border-surface-border overflow-hidden shadow-lg">
               <div className="p-6 sm:p-8 border-b border-surface-border bg-gradient-to-br from-brand-600/10 via-surface to-surface">
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-500/15 border border-brand-500/30 text-brand-400 text-xs font-bold mb-2">
