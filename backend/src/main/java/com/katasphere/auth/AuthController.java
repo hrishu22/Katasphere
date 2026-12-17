@@ -24,17 +24,20 @@ public class AuthController {
     private final OtpService otpService;
     private final AuthRateLimiter rateLimiter;
     private final TokenProvider tokenProvider;
+    private final CurrentUserResolver currentUserResolver;
 
     public AuthController(
         AuthService authService,
         OtpService otpService,
         AuthRateLimiter rateLimiter,
-        TokenProvider tokenProvider
+        TokenProvider tokenProvider,
+        CurrentUserResolver currentUserResolver
     ) {
         this.authService = authService;
         this.otpService = otpService;
         this.rateLimiter = rateLimiter;
         this.tokenProvider = tokenProvider;
+        this.currentUserResolver = currentUserResolver;
     }
 
     @PostMapping("/otp/send")
@@ -156,17 +159,7 @@ public class AuthController {
 
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<UserDto>> getCurrentUser(HttpServletRequest httpRequest) {
-        UUID userId = null;
-        Object attrUserId = httpRequest.getAttribute("USER_ID");
-        if (attrUserId instanceof UUID uuid) {
-            userId = uuid;
-        } else {
-            HttpSession session = httpRequest.getSession(false);
-            if (session != null && session.getAttribute("USER_ID") != null) {
-                userId = (UUID) session.getAttribute("USER_ID");
-            }
-        }
-
+        UUID userId = currentUserResolver.resolveUserId(httpRequest);
         if (userId == null) {
             return ResponseEntity.ok(ApiResponse.ok("No active session", null));
         }

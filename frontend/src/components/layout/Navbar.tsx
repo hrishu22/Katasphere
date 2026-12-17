@@ -50,10 +50,7 @@ export function Navbar() {
   }, [userDropdownOpen]);
 
   const isPowerUser = Boolean(
-    user &&
-      (user.isPowerUser ||
-        user.role === "POWER_USER" ||
-        user.email?.toLowerCase() === "hrishu22@gmail.com")
+    user && (user.isPowerUser || user.role === "POWER_USER")
   );
   const isPremiumUser = Boolean(
     user && !isPowerUser && (user.isPremium === true || user.role === "PREMIUM")
@@ -116,7 +113,7 @@ export function Navbar() {
     }
   };
 
-  // 0. Power User (Platform Owner hrishu22@gmail.com): Only Power User tabs
+  // 0. Power User (Platform Owner): Only Power User tabs
   // 1. College Admin (Isolated Environment): Dashboard + Contests (/admin/contests)
   // 2. Student Mode ON (only for users registered with a college): Contests + Dashboard only
   // 3. Normal User (or Student Mode OFF): Problems, Companies, Interview Prep, Plans, Dashboard

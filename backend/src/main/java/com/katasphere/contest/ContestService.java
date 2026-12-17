@@ -9,6 +9,7 @@ import com.katasphere.problem.ProblemRepository;
 import com.katasphere.problem.TestCase;
 import com.katasphere.problem.TestCaseRepository;
 import com.katasphere.user.User;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -195,19 +196,26 @@ public class ContestService {
         if (req.problems() != null && !req.problems().isEmpty()) {
             contestProblemRepository.deleteByContest(contest);
             contestProblemRepository.flush();
+            List<UUID> problemIds = req.problems().stream().map(p -> p.problemId()).toList();
+            Map<UUID, Problem> problemsById = new HashMap<>();
+            for (Problem p : problemRepository.findAllById(problemIds)) {
+                problemsById.put(p.getId(), p);
+            }
             int order = 1;
+            List<ContestProblem> toSave = new ArrayList<>(req.problems().size());
             for (var pConfig : req.problems()) {
-                Problem problem = problemRepository.findById(pConfig.problemId())
-                    .orElseThrow(() -> new IllegalArgumentException("Problem not found: " + pConfig.problemId()));
-
-                ContestProblem cp = new ContestProblem(
+                Problem problem = problemsById.get(pConfig.problemId());
+                if (problem == null) {
+                    throw new IllegalArgumentException("Problem not found: " + pConfig.problemId());
+                }
+                toSave.add(new ContestProblem(
                     contest,
                     problem,
                     pConfig.resolvedOrder(order++),
                     pConfig.points() > 0 ? pConfig.points() : 100
-                );
-                contestProblemRepository.save(cp);
+                ));
             }
+            contestProblemRepository.saveAll(toSave);
         }
 
         return toDto(contest);
@@ -346,11 +354,21 @@ public class ContestService {
         boolean reveal = canManage(contest, viewer) || (started && enrolled);
 
         List<ContestProblem> cpList = contestProblemRepository.findByContestWithProblemOrderByProblemOrderAsc(contest);
-        List<ContestProblemDto> problemDtos = new ArrayList<>();
+        Map<UUID, List<TestCase>> publicCasesByProblem = new HashMap<>();
+        if (reveal && !cpList.isEmpty()) {
+            List<UUID> problemIds = cpList.stream().map(cp -> cp.getProblem().getId()).toList();
+            for (TestCase tc : testCaseRepository.findByProblemIdInAndIsHiddenFalseOrderByPositionAsc(problemIds)) {
+                publicCasesByProblem
+                    .computeIfAbsent(tc.getProblem().getId(), k -> new ArrayList<>())
+                    .add(tc);
+            }
+        }
+
+        List<ContestProblemDto> problemDtos = new ArrayList<>(cpList.size());
         for (int i = 0; i < cpList.size(); i++) {
             ContestProblem cp = cpList.get(i);
             if (reveal) {
-                List<TestCase> cases = testCaseRepository.findByProblemOrderByPositionAsc(cp.getProblem());
+                List<TestCase> cases = publicCasesByProblem.getOrDefault(cp.getProblem().getId(), List.of());
                 problemDtos.add(ContestProblemDto.fromEntity(cp, cases));
             } else {
                 problemDtos.add(ContestProblemDto.redacted(cp, i));
@@ -420,6 +438,7 @@ public class ContestService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.CONTEST_LEADERBOARD, key = "#slug")
     public ContestParticipantDto recordTabSwitch(String slug, User student) {
         Contest contest = contestRepository.findBySlug(slug)
             .orElseThrow(() -> new IllegalArgumentException("Contest not found"));
@@ -440,6 +459,7 @@ public class ContestService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.CONTEST_LEADERBOARD, key = "#slug")
     public ContestParticipantDto finishExam(String slug, User student) {
         Contest contest = contestRepository.findBySlug(slug)
             .orElseThrow(() -> new IllegalArgumentException("Contest not found"));

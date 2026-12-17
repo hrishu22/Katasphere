@@ -250,7 +250,39 @@ export async function getAdminSubmissions(slug: string): Promise<ContestSubmissi
 }
 
 export function getExportGradebookUrl(slug: string): string {
-  return `${getApiBaseUrl()}/api/v1/admin/contests/${slug}/export-csv`;
+  return `${getApiBaseUrl()}/api/v1/admin/contests/${encodeURIComponent(slug)}/export-csv`;
+}
+
+/** Downloads contest CSV gradebook with explicit Bearer authentication (works reliably cross-origin). */
+export async function downloadGradebookCsv(slug: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (typeof window !== "undefined") {
+    try {
+      const token = localStorage.getItem("katasphere_token");
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+    } catch {}
+  }
+
+  const res = await fetch(getExportGradebookUrl(slug), {
+    method: "GET",
+    headers,
+    credentials: "include",
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to export gradebook (${res.status})`);
+  }
+
+  const blob = await res.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = objectUrl;
+  a.download = `${slug.replace(/[^a-zA-Z0-9_-]/g, "_")}_gradebook.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
 }
 
 // ======================== COLLEGE & STUDENT AFFILIATION APIS ========================

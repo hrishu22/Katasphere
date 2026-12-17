@@ -12,7 +12,7 @@ import {
   getContestDetail,
   getAdminParticipants,
   getAdminSubmissions,
-  getExportGradebookUrl,
+  downloadGradebookCsv,
   getMyCollegeContext,
   registerCollege,
   updateMyCollege,
@@ -1126,18 +1126,19 @@ export default function AdminContestsPage() {
                             <span>Monitor</span>
                           </button>
 
-                          <a
-                            href={getExportGradebookUrl(c.slug)}
-                            download
+                          <button
+                            type="button"
+                            onClick={() => downloadGradebookCsv(c.slug).catch((e) => console.error(e))}
                             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-subtle hover:bg-surface-border text-foreground font-semibold transition"
                           >
                             <Download className="h-3.5 w-3.5 text-emerald-400" />
                             <span>CSV</span>
-                          </a>
+                          </button>
 
                           <Link
                             href={`/contests/${c.slug}`}
                             target="_blank"
+                            rel="noopener noreferrer"
                             className="inline-flex items-center p-1.5 rounded-lg text-slate-400 hover:text-foreground transition"
                             title="Open Student Waiting Room"
                           >
@@ -1186,14 +1187,14 @@ export default function AdminContestsPage() {
                     <RefreshCw className={`h-3.5 w-3.5 text-brand-400 ${monitorRefreshing ? "animate-spin" : ""}`} />
                     <span>{monitorRefreshing ? "Refreshing..." : "Refresh"}</span>
                   </button>
-                  <a
-                    href={getExportGradebookUrl(selectedContestForMonitor.slug)}
-                    download
+                  <button
+                    type="button"
+                    onClick={() => downloadGradebookCsv(selectedContestForMonitor.slug).catch((e) => console.error(e))}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-semibold text-xs transition"
                   >
                     <Download className="h-3.5 w-3.5" />
                     <span>Export Gradebook CSV</span>
-                  </a>
+                  </button>
                   <button
                     onClick={() => setSelectedContestForMonitor(null)}
                     className="p-1.5 rounded-xl text-slate-400 hover:text-foreground hover:bg-surface-subtle"

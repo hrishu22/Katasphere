@@ -63,10 +63,7 @@ function PowerAdminContent() {
   }, [tabParam]);
 
   const isPowerUser = Boolean(
-    user &&
-      (user.isPowerUser ||
-        user.role === "POWER_USER" ||
-        user.email?.toLowerCase() === "hrishu22@gmail.com")
+    user && (user.isPowerUser || user.role === "POWER_USER")
   );
 
   const fetchOverview = async (silent = false) => {

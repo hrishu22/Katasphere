@@ -106,9 +106,9 @@ public class CodeExecutionTracer {
             Files.writeString(userFile, sourceCode, StandardCharsets.UTF_8);
 
             Path driverFile = tempDir.resolve("trace_driver.py");
-            String escapedInput = escapePythonTriple(input);
+            String b64Input = Base64.getEncoder().encodeToString(input.getBytes(StandardCharsets.UTF_8));
             String driverCode = """
-                import sys, os, json, io, inspect, re
+                import ast, base64, sys, os, json, io, inspect, re
 
                 USER_FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), 'user_solution.py'))
                 with open(USER_FILE, 'r', encoding='utf-8') as f:
@@ -243,18 +243,18 @@ public class CodeExecutionTracer {
                             k = k.strip()
                             v = v.strip().replace('true', 'True').replace('false', 'False').replace('null', 'None')
                             try:
-                                scope[k] = eval(v, {'__builtins__': {}}, {})
+                                scope[k] = ast.literal_eval(v)
                             except Exception:
                                 scope[k] = v.strip('\"\\'')
                         else:
                             v = tok.replace('true', 'True').replace('false', 'False').replace('null', 'None')
                             try:
-                                scope['arg' + str(idx)] = eval(v, {'__builtins__': {}}, {})
+                                scope['arg' + str(idx)] = ast.literal_eval(v)
                             except Exception:
                                 scope['arg' + str(idx)] = tok
                     return scope
 
-                raw_input = '''%s'''
+                raw_input = base64.b64decode('%s').decode('utf-8')
                 scope = parse_input(raw_input)
                 ns = {'__name__': 'user_solution', '__file__': USER_FILE}
                 actual_output = ''
@@ -309,7 +309,7 @@ public class CodeExecutionTracer {
                     'steps': steps
                 }
                 print('%s' + json.dumps(payload))
-                """.formatted(MAX_TRACE_STEPS, escapedInput, TRACE_MARKER);
+                """.formatted(MAX_TRACE_STEPS, b64Input, TRACE_MARKER);
 
             Files.writeString(driverFile, driverCode, StandardCharsets.UTF_8);
 
@@ -330,7 +330,7 @@ public class CodeExecutionTracer {
             String instrumented = instrumentJavaScript(sourceCode);
             Path driverFile = tempDir.resolve("trace_driver.js");
 
-            String escapedInput = input.replace("\\", "\\\\").replace("`", "\\`").replace("${", "\\${");
+            String b64JsInput = Base64.getEncoder().encodeToString(input.getBytes(StandardCharsets.UTF_8));
             String escapedLinesJson = objectMapper.writeValueAsString(codeLines);
 
             String driver = """
@@ -441,7 +441,7 @@ public class CodeExecutionTracer {
                 let __ksActual = '';
                 let __ksError = null;
                 try {
-                  const scope = __ksParseInput(`%s`);
+                  const scope = __ksParseInput(Buffer.from('%s', 'base64').toString('utf8'));
                   const fnName = %s;
                   const fn = typeof fnName === 'function' ? fnName : null;
                   if (fn) {
@@ -465,7 +465,7 @@ public class CodeExecutionTracer {
                 escapedLinesJson,
                 MAX_TRACE_STEPS,
                 instrumented,
-                escapedInput,
+                b64JsInput,
                 extractJsFunctionName(sourceCode),
                 TRACE_MARKER
             );

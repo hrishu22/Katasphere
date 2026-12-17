@@ -65,10 +65,7 @@ function LoginForm() {
   }, [resendCooldown]);
 
   const routeAfterAuth = (loggedInUser: User) => {
-    const isPowerUser =
-      loggedInUser.isPowerUser ||
-      loggedInUser.role === "POWER_USER" ||
-      loggedInUser.email?.toLowerCase() === "hrishu22@gmail.com";
+    const isPowerUser = Boolean(loggedInUser.isPowerUser || loggedInUser.role === "POWER_USER");
     const isAdmin =
       loggedInUser.role === "COLLEGE_ADMIN" ||
       loggedInUser.role === "ADMIN" ||

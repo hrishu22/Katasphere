@@ -1,7 +1,9 @@
 package com.katasphere.contest;
 
 import com.katasphere.user.User;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,10 @@ import java.util.UUID;
 
 @Repository
 public interface ContestParticipantRepository extends JpaRepository<ContestParticipant, UUID> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT cp FROM ContestParticipant cp JOIN FETCH cp.user WHERE cp.id = :id")
+    Optional<ContestParticipant> findByIdForUpdate(@Param("id") UUID id);
 
     Optional<ContestParticipant> findByContestAndUser(Contest contest, User user);
 

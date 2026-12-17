@@ -4,7 +4,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import {
   getCollegeAdminDashboard,
-  getExportGradebookUrl,
+  downloadGradebookCsv,
   purchaseAdditionalContests,
 } from "@/lib/contest-api";
 import {
@@ -504,15 +504,14 @@ export function CollegeAdminDashboardView() {
               </div>
 
               {selectedContestObj && (
-                <a
-                  href={getExportGradebookUrl(selectedContestObj.slug)}
-                  target="_blank"
-                  rel="noreferrer"
+                <button
+                  type="button"
+                  onClick={() => downloadGradebookCsv(selectedContestObj.slug).catch((e) => console.error(e))}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Export CSV</span>
-                </a>
+                </button>
               )}
             </div>
           </div>
@@ -989,15 +988,14 @@ export function CollegeAdminDashboardView() {
                       <span>View Rankings &amp; Cheats</span>
                     </button>
 
-                    <a
-                      href={getExportGradebookUrl(c.slug)}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => downloadGradebookCsv(c.slug).catch((e) => console.error(e))}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition"
                     >
                       <Download className="h-3.5 w-3.5" />
                       <span>CSV Gradebook</span>
-                    </a>
+                    </button>
                   </div>
                 </div>
               ))

@@ -27,10 +27,7 @@ export default function CreateProblemPage() {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const isPowerUser = Boolean(
-    user &&
-      (user.isPowerUser ||
-        user.role === "POWER_USER" ||
-        user.email?.toLowerCase() === "hrishu22@gmail.com")
+    user && (user.isPowerUser || user.role === "POWER_USER")
   );
 
   useEffect(() => {

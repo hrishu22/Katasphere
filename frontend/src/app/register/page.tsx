@@ -192,11 +192,7 @@ function RegisterForm() {
           : {}),
       });
 
-      if (
-        registeredUser.isPowerUser ||
-        registeredUser.role === "POWER_USER" ||
-        registeredUser.email?.toLowerCase() === "hrishu22@gmail.com"
-      ) {
+      if (registeredUser.isPowerUser || registeredUser.role === "POWER_USER") {
         router.push("/power-admin");
       } else if (explicitRedirect) {
         router.push(explicitRedirect);

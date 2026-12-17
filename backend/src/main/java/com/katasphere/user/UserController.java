@@ -1,9 +1,9 @@
 package com.katasphere.user;
 
 import com.katasphere.auth.AuthService;
+import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -20,17 +20,20 @@ public class UserController {
     private final AuthService authService;
     private final UserRepository userRepository;
     private final UserDashboardService userDashboardService;
+    private final CurrentUserResolver currentUserResolver;
     private final boolean billingDemoModeEnabled;
 
     public UserController(
         AuthService authService,
         UserRepository userRepository,
         UserDashboardService userDashboardService,
+        CurrentUserResolver currentUserResolver,
         @org.springframework.beans.factory.annotation.Value("${katasphere.billing.demo-mode-enabled:true}") boolean billingDemoModeEnabled
     ) {
         this.authService = authService;
         this.userRepository = userRepository;
         this.userDashboardService = userDashboardService;
+        this.currentUserResolver = currentUserResolver;
         this.billingDemoModeEnabled = billingDemoModeEnabled;
     }
 
@@ -129,14 +132,6 @@ public class UserController {
     }
 
     private UUID resolveUserId(HttpServletRequest request) {
-        Object attr = request.getAttribute("USER_ID");
-        if (attr instanceof UUID uuid) {
-            return uuid;
-        }
-        HttpSession session = request.getSession(false);
-        if (session != null && session.getAttribute("USER_ID") != null) {
-            return (UUID) session.getAttribute("USER_ID");
-        }
-        return null;
+        return currentUserResolver.resolveUserId(request);
     }
 }

@@ -99,10 +99,7 @@ function filterFallbackProblems(
 export default function ProblemsPage() {
   const { user } = useAuth();
   const isPowerUser = Boolean(
-    user &&
-      (user.isPowerUser ||
-        user.role === "POWER_USER" ||
-        user.email?.toLowerCase() === "hrishu22@gmail.com")
+    user && (user.isPowerUser || user.role === "POWER_USER")
   );
   const [problems, setProblems] = useState<ProblemSummary[]>(INITIAL_PROBLEMS);
   const [tags, setTags] = useState<TagDto[]>(INITIAL_TAGS);

@@ -39,30 +39,69 @@ public class CodeHarnessGenerator {
 
     private String generatePythonHarness(String sourceCode, String input) {
         String cleanInput = input != null ? input.trim() : "";
+        String b64Input = java.util.Base64.getEncoder().encodeToString(cleanInput.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String funcName = "solution";
         Matcher matcher = PYTHON_FUNC_PATTERN.matcher(sourceCode);
         if (matcher.find()) {
             funcName = matcher.group(1);
         }
 
-        String formattedLines = cleanInput.replace(", ", "\n").replace(";", "\n");
-
         return sourceCode + "\n\n" +
             "if __name__ == '__main__':\n" +
-            "    import json, sys, inspect\n" +
-            "    raw_input_lines = '''" + formattedLines + "'''\n" +
+            "    import ast, base64, json, sys, inspect\n" +
+            "    raw_input = base64.b64decode('" + b64Input + "').decode('utf-8')\n" +
             "    scope = {}\n" +
+            "    def _ks_parse_input(raw_str):\n" +
+            "        out = {}\n" +
+            "        if not raw_str.strip():\n" +
+            "            return out\n" +
+            "        tokens, buf, depth, in_str = [], [], 0, None\n" +
+            "        for ch in raw_str:\n" +
+            "            if in_str:\n" +
+            "                buf.append(ch)\n" +
+            "                if ch == in_str:\n" +
+            "                    in_str = None\n" +
+            "            elif ch in ('\"', \"'\"):\n" +
+            "                in_str = ch; buf.append(ch)\n" +
+            "            elif ch in '([{':\n" +
+            "                depth += 1; buf.append(ch)\n" +
+            "            elif ch in ')]}':\n" +
+            "                depth = max(0, depth - 1); buf.append(ch)\n" +
+            "            elif ch in ',;\\n' and depth == 0:\n" +
+            "                part = ''.join(buf).strip()\n" +
+            "                if part:\n" +
+            "                    tokens.append(part)\n" +
+            "                buf = []\n" +
+            "            else:\n" +
+            "                buf.append(ch)\n" +
+            "        tail = ''.join(buf).strip()\n" +
+            "        if tail:\n" +
+            "            tokens.append(tail)\n" +
+            "        for idx, tok in enumerate(tokens):\n" +
+            "            if '=' in tok:\n" +
+            "                k, v = tok.split('=', 1)\n" +
+            "                k = k.strip()\n" +
+            "                v = v.strip().replace('true', 'True').replace('false', 'False').replace('null', 'None')\n" +
+            "                try:\n" +
+            "                    out[k] = ast.literal_eval(v)\n" +
+            "                except Exception:\n" +
+            "                    out[k] = v.strip('\"\\'')\n" +
+            "            else:\n" +
+            "                v = tok.replace('true', 'True').replace('false', 'False').replace('null', 'None')\n" +
+            "                try:\n" +
+            "                    out['arg' + str(idx)] = ast.literal_eval(v)\n" +
+            "                except Exception:\n" +
+            "                    out['arg' + str(idx)] = tok\n" +
+            "        return out\n" +
             "    try:\n" +
-            "        for line in raw_input_lines.strip().splitlines():\n" +
-            "            if '=' in line:\n" +
-            "                exec(line.strip(), scope)\n" +
+            "        scope = _ks_parse_input(raw_input)\n" +
             "    except Exception:\n" +
-            "        pass\n" +
+            "        scope = {}\n" +
             "    \n" +
             "    func = globals().get('" + funcName + "')\n" +
             "    if not func:\n" +
             "        for k, v in list(globals().items()):\n" +
-            "            if callable(v) and not k.startswith('_') and k not in ['json', 'sys', 'inspect']:\n" +
+            "            if callable(v) and not k.startswith('_') and k not in ['ast', 'base64', 'json', 'sys', 'inspect']:\n" +
             "                func = v\n" +
             "                break\n" +
             "    \n" +
@@ -87,6 +126,7 @@ public class CodeHarnessGenerator {
 
     private String generateJavaScriptHarness(String sourceCode, String input) {
         String cleanInput = input != null ? input.trim() : "";
+        String b64Input = java.util.Base64.getEncoder().encodeToString(cleanInput.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         String funcName = "solution";
         Matcher matcher = JS_FUNC_PATTERN.matcher(sourceCode);
         if (matcher.find()) {
@@ -95,18 +135,39 @@ public class CodeHarnessGenerator {
 
         return sourceCode + "\n\n" +
             "(function() {\n" +
-            "    const raw = `" + cleanInput + "`;\n" +
+            "    const raw = Buffer.from('" + b64Input + "', 'base64').toString('utf8');\n" +
             "    const scope = {};\n" +
             "    try {\n" +
-            "        const parts = raw.split(',').map(s => s.trim());\n" +
-            "        for (const part of parts) {\n" +
-            "            const idx = part.indexOf('=');\n" +
-            "            if (idx > -1) {\n" +
-            "                const k = part.substring(0, idx).trim();\n" +
-            "                const v = JSON.parse(part.substring(idx + 1).trim());\n" +
-            "                scope[k] = v;\n" +
+            "        const tokens = [];\n" +
+            "        let buf = '', depth = 0, inStr = null;\n" +
+            "        for (const ch of raw) {\n" +
+            "            if (inStr) {\n" +
+            "                buf += ch;\n" +
+            "                if (ch === inStr) inStr = null;\n" +
+            "            } else if (ch === '\"' || ch === \"'\") {\n" +
+            "                inStr = ch; buf += ch;\n" +
+            "            } else if ('([{'.includes(ch)) {\n" +
+            "                depth++; buf += ch;\n" +
+            "            } else if (')]}'.includes(ch)) {\n" +
+            "                depth = Math.max(0, depth - 1); buf += ch;\n" +
+            "            } else if ((ch === ',' || ch === ';' || ch === '\\n') && depth === 0) {\n" +
+            "                if (buf.trim()) tokens.push(buf.trim());\n" +
+            "                buf = '';\n" +
+            "            } else {\n" +
+            "                buf += ch;\n" +
             "            }\n" +
             "        }\n" +
+            "        if (buf.trim()) tokens.push(buf.trim());\n" +
+            "        tokens.forEach((part, idx) => {\n" +
+            "            const eq = part.indexOf('=');\n" +
+            "            if (eq > -1) {\n" +
+            "                const k = part.substring(0, eq).trim();\n" +
+            "                const vStr = part.substring(eq + 1).trim();\n" +
+            "                try { scope[k] = JSON.parse(vStr); } catch { scope[k] = vStr.replace(/^['\"]|['\"]$/g, ''); }\n" +
+            "            } else {\n" +
+            "                try { scope['arg' + idx] = JSON.parse(part); } catch { scope['arg' + idx] = part; }\n" +
+            "            }\n" +
+            "        });\n" +
             "    } catch(e) {}\n" +
             "    const fn = typeof " + funcName + " === 'function' ? " + funcName + " : null;\n" +
             "    if (fn) {\n" +

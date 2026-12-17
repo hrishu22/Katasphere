@@ -14,6 +14,7 @@ public class AuthRateLimiter {
     private static final int MAX_LOGIN_ATTEMPTS_PER_MIN = 10;
     private static final int MAX_REGISTER_ATTEMPTS_PER_MIN = 5;
     private static final int MAX_OTP_REQUESTS_PER_MIN = 6;
+    private static final int MAX_CONTEST_JOIN_ATTEMPTS_PER_MIN = 5;
     private static final long WINDOW_MS = 60_000L;
     private static final long MAX_TRACKED_CLIENTS = 10_000L;
 
@@ -21,6 +22,7 @@ public class AuthRateLimiter {
     private final Cache<String, Deque<Long>> loginHistory = buildBucketCache();
     private final Cache<String, Deque<Long>> registerHistory = buildBucketCache();
     private final Cache<String, Deque<Long>> otpHistory = buildBucketCache();
+    private final Cache<String, Deque<Long>> contestJoinHistory = buildBucketCache();
 
     private static Cache<String, Deque<Long>> buildBucketCache() {
         return Caffeine.newBuilder()
@@ -39,6 +41,11 @@ public class AuthRateLimiter {
 
     public boolean tryAcquireOtp(String clientIp) {
         return checkLimit(otpHistory, clientIp, MAX_OTP_REQUESTS_PER_MIN);
+    }
+
+    /** Limits contest access-code guesses per user+contest (5/min) to block brute-force attacks. */
+    public boolean tryAcquireContestJoin(String key) {
+        return checkLimit(contestJoinHistory, key, MAX_CONTEST_JOIN_ATTEMPTS_PER_MIN);
     }
 
     private boolean checkLimit(Cache<String, Deque<Long>> cache, String clientIp, int maxAllowed) {

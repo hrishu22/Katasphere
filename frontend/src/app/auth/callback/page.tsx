@@ -82,10 +82,7 @@ function GoogleCallbackInner() {
           sessionStorage.removeItem("katasphere_oauth_redirect");
         } catch {}
 
-        const isPowerUser =
-          user.isPowerUser ||
-          user.role === "POWER_USER" ||
-          user.email?.toLowerCase() === "hrishu22@gmail.com";
+        const isPowerUser = Boolean(user.isPowerUser || user.role === "POWER_USER");
         const isAdmin =
           user.role === "COLLEGE_ADMIN" ||
           user.role === "ADMIN" ||

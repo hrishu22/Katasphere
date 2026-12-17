@@ -1,5 +1,6 @@
 package com.katasphere.contest;
 
+import com.katasphere.auth.AuthRateLimiter;
 import com.katasphere.auth.CurrentUserResolver;
 import com.katasphere.common.ApiResponse;
 import com.katasphere.contest.dto.*;
@@ -24,17 +25,20 @@ public class ContestController {
     private final ContestExecutionService executionService;
     private final CurrentUserResolver currentUserResolver;
     private final ExecutionRateLimiter rateLimiter;
+    private final AuthRateLimiter authRateLimiter;
 
     public ContestController(
         ContestService contestService,
         ContestExecutionService executionService,
         CurrentUserResolver currentUserResolver,
-        ExecutionRateLimiter rateLimiter
+        ExecutionRateLimiter rateLimiter,
+        AuthRateLimiter authRateLimiter
     ) {
         this.contestService = contestService;
         this.executionService = executionService;
         this.currentUserResolver = currentUserResolver;
         this.rateLimiter = rateLimiter;
+        this.authRateLimiter = authRateLimiter;
     }
 
     @GetMapping
@@ -81,6 +85,12 @@ public class ContestController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Authentication required to join examination"));
+        }
+
+        String joinLimitKey = user.getId() + ":" + slug;
+        if (!authRateLimiter.tryAcquireContestJoin(joinLimitKey)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .body(ApiResponse.error("Too many join attempts. Please wait a minute before trying the access code again."));
         }
 
         try {

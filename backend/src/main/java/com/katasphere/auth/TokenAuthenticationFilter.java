@@ -4,7 +4,6 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContext;
@@ -35,14 +34,10 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
         if (token != null) {
             TokenProvider.TokenUser tokenUser = tokenProvider.validateToken(token);
             if (tokenUser != null) {
-                // Set request attribute for controllers
+                // Stateless Bearer auth: attach request attribute & SecurityContext only —
+                // never allocate an HttpSession for Bearer-authenticated API requests.
                 request.setAttribute("USER_ID", tokenUser.userId());
 
-                // Set session attribute so any controller checking session.getAttribute("USER_ID") works
-                HttpSession session = request.getSession(true);
-                session.setAttribute("USER_ID", tokenUser.userId());
-
-                // Set Spring Security Context
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                     tokenUser.email(),
                     null,
@@ -51,7 +46,6 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 SecurityContext context = SecurityContextHolder.createEmptyContext();
                 context.setAuthentication(auth);
                 SecurityContextHolder.setContext(context);
-                session.setAttribute("SPRING_SECURITY_CONTEXT", context);
             }
         }
 

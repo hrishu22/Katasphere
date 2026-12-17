@@ -108,8 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       !user.isPowerUser &&
       user.role !== "COLLEGE_ADMIN" &&
       user.role !== "ADMIN" &&
-      user.role !== "POWER_USER" &&
-      user.email?.toLowerCase() !== "hrishu22@gmail.com"
+      user.role !== "POWER_USER"
   );
   const isStudentMode = Boolean(canUseStudentMode && studentModeState);
 

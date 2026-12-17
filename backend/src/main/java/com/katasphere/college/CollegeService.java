@@ -73,8 +73,8 @@ public class CollegeService {
                 c.getCity(),
                 c.getState(),
                 c.getCountry(),
-                userRepository.countByCollegeId(c.getId()),
-                contestRepository.countByCollege(c.getId(), c.getName())
+                0L,
+                0L
             ))
             .toList();
     }
@@ -615,11 +615,34 @@ public class CollegeService {
         double pctSum = 0;
         int pctCount = 0;
 
+        // Batched pre-load for student dashboard: eliminates 4*C N+1 queries
+        List<UUID> relevantContestIds = new ArrayList<>(allRelevantContests.keySet());
+        Map<UUID, Integer> probCountMap = new HashMap<>();
+        Map<UUID, Integer> maxScoreMap = new HashMap<>();
+        Map<UUID, Long> partCountMap = new HashMap<>();
+        Map<UUID, Integer> solvedCountMap = new HashMap<>();
+        if (!relevantContestIds.isEmpty()) {
+            for (Object[] row : contestProblemRepository.countAndSumPointsByContestIds(relevantContestIds)) {
+                UUID cid = (UUID) row[0];
+                probCountMap.put(cid, ((Number) row[1]).intValue());
+                maxScoreMap.put(cid, ((Number) row[2]).intValue());
+            }
+            for (Object[] row : participantRepository.countByContestIds(relevantContestIds)) {
+                partCountMap.put((UUID) row[0], ((Number) row[1]).longValue());
+            }
+            List<UUID> myParticipantIds = myParticipation.values().stream().map(ContestParticipant::getId).toList();
+            if (!myParticipantIds.isEmpty()) {
+                for (Object[] row : submissionRepository.countSolvedProblemsByParticipantIds(myParticipantIds)) {
+                    solvedCountMap.put((UUID) row[0], ((Number) row[1]).intValue());
+                }
+            }
+        }
+
         for (Contest c : allRelevantContests.values()) {
             String status = now.isBefore(c.getStartTime()) ? "UPCOMING" : now.isAfter(c.getEndTime()) ? "PAST" : "ACTIVE";
-            int totalProblems = (int) contestProblemRepository.countByContest(c);
-            int maxScore = contestProblemRepository.sumPointsByContest(c);
-            long totalParticipants = participantRepository.countByContest(c);
+            int totalProblems = probCountMap.getOrDefault(c.getId(), 0);
+            int maxScore = maxScoreMap.getOrDefault(c.getId(), 0);
+            long totalParticipants = partCountMap.getOrDefault(c.getId(), 0L);
 
             ContestParticipant p = myParticipation.get(c.getId());
             Integer score = null, rank = null, tabs = null, solved = null;
@@ -631,7 +654,7 @@ public class CollegeService {
                 tabs = p.getTabSwitchCount();
                 partStatus = p.getStatus();
                 rank = (int) participantRepository.countAhead(c, p.getTotalScore(), p.getPenaltySeconds()) + 1;
-                solved = (int) submissionRepository.countSolvedProblems(p);
+                solved = solvedCountMap.getOrDefault(p.getId(), 0);
                 if ("PAST".equals(status)) {
                     bestRank = bestRank == null ? rank : Math.min(bestRank, rank);
                     if (maxScore > 0) {

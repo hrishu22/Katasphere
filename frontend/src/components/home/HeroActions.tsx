@@ -9,10 +9,7 @@ export function HeroActions() {
   const { user, isLoading, isStudentMode } = useAuth();
 
   const isPowerUser = Boolean(
-    user &&
-      (user.isPowerUser ||
-        user.role === "POWER_USER" ||
-        user.email?.toLowerCase() === "hrishu22@gmail.com")
+    user && (user.isPowerUser || user.role === "POWER_USER")
   );
   const isCollegeAdmin = Boolean(
     user && !isPowerUser && (user.isCollegeAdmin || user.role === "COLLEGE_ADMIN")
