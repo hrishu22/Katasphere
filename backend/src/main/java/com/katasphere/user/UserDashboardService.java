@@ -1,8 +1,10 @@
 package com.katasphere.user;
 
+import com.katasphere.config.CacheConfig;
 import com.katasphere.execution.dto.SubmissionDto;
 import com.katasphere.problem.ProblemService;
 import com.katasphere.submission.SubmissionRepository;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -29,6 +31,7 @@ public class UserDashboardService {
      * Optimized dashboard loader: uses cached problem difficulty counts + batched GROUP BY
      * submission aggregations (4 queries instead of 11 separate queries per page load).
      */
+    @Cacheable(cacheNames = CacheConfig.USER_DASHBOARD, key = "#user.id", condition = "#user != null && #user.id != null")
     @Transactional(readOnly = true)
     public UserDashboardDto getUserDashboard(User user) {
         Map<String, Long> problemCounts = problemService.getDifficultyCounts();

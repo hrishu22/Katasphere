@@ -1,5 +1,7 @@
 package com.katasphere.user;
 
+import com.katasphere.auth.PowerUserInitializer;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -28,7 +30,7 @@ public record UserDto(
             role,
             "PREMIUM".equalsIgnoreCase(role),
             "COLLEGE_ADMIN".equalsIgnoreCase(role) || "ADMIN".equalsIgnoreCase(role),
-            "POWER_USER".equalsIgnoreCase(role) || (email != null && "hrishu22@gmail.com".equalsIgnoreCase(email.trim())),
+            "POWER_USER".equalsIgnoreCase(role) || (email != null && PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(email.trim())),
             null,
             null,
             null,
@@ -41,7 +43,7 @@ public record UserDto(
     public static UserDto fromEntity(User user) {
         String email = user.getEmail();
         boolean powerUser = "POWER_USER".equalsIgnoreCase(user.getRole())
-            || (email != null && "hrishu22@gmail.com".equalsIgnoreCase(email.trim()));
+            || (email != null && PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(email.trim()));
         String r = powerUser ? "POWER_USER" : (user.getRole() != null ? user.getRole() : "USER");
         // Only users who explicitly purchased Katasphere Pro are marked as premium
         boolean premium = user.isPremium() || "PREMIUM".equalsIgnoreCase(r);

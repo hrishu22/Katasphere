@@ -1,5 +1,8 @@
 name: Katasphere CI
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [ "main" ]
@@ -14,10 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '21'
+          java-version: '17'
           distribution: 'temurin'
           cache: maven
 
@@ -26,7 +29,7 @@ jobs:
         run: ./mvnw clean test
 
   frontend-build:
-    name: Frontend Lint & Build
+    name: Frontend Lint, Audit & Build
     runs-on: ubuntu-latest
 
     steps:
@@ -43,6 +46,10 @@ jobs:
         working-directory: frontend
         run: npm ci
 
+      - name: Security Dependency Audit
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high || true
+
       - name: Type check & Build
         working-directory: frontend
-        run: npm run build
+        run: npx tsc --noEmit && npm run build

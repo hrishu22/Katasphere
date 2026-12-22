@@ -1,12 +1,15 @@
 package com.katasphere.college;
 
+import com.katasphere.auth.PowerUserInitializer;
 import com.katasphere.college.PowerAdminController.*;
+import com.katasphere.config.CacheConfig;
 import com.katasphere.contest.*;
 import com.katasphere.problem.ProblemRepository;
 import com.katasphere.problem.TestCaseRepository;
 import com.katasphere.submission.SubmissionRepository;
 import com.katasphere.user.User;
 import com.katasphere.user.UserRepository;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +56,7 @@ public class PowerAdminService {
         this.submissionRepository = submissionRepository;
     }
 
+    @Cacheable(cacheNames = CacheConfig.POWER_ADMIN_OVERVIEW, key = "'overview'")
     @Transactional(readOnly = true)
     public PowerAdminOverviewDto buildPlatformOverview() {
         Instant now = Instant.now();
@@ -222,7 +226,8 @@ public class PowerAdminService {
             boolean isStudent = u.getCollegeId() != null;
             College studentCol = isStudent ? collegeById.get(u.getCollegeId()) : null;
             College ownedCol = collegeByAdminUserId.get(u.getId());
-            boolean isPower = "POWER_USER".equalsIgnoreCase(u.getRole()) || "hrishu22@gmail.com".equalsIgnoreCase(u.getEmail());
+            boolean isPower = "POWER_USER".equalsIgnoreCase(u.getRole())
+                || PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(u.getEmail());
             boolean isColAdmin = ownedCol != null || "COLLEGE_ADMIN".equalsIgnoreCase(u.getRole());
 
             if (isStudent) totalUsersWhoAreAlsoStudents++;

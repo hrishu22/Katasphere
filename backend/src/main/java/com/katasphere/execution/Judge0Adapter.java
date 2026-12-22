@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
@@ -49,7 +50,10 @@ public class Judge0Adapter implements CodeExecutionProvider {
         this.apiHost = apiHost != null ? apiHost.trim() : "judge0-ce.p.rapidapi.com";
         this.localExecutionEngine = localExecutionEngine;
         this.harnessGenerator = harnessGenerator;
-        this.restTemplate = new RestTemplate();
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(5_000);
+        requestFactory.setReadTimeout(15_000);
+        this.restTemplate = new RestTemplate(requestFactory);
         this.objectMapper = objectMapper;
     }
 
@@ -129,7 +133,7 @@ public class Judge0Adapter implements CodeExecutionProvider {
                             memoryKb,
                             compileOutput,
                             compileOutput,
-                            List.of(new TestCaseResultDto(caseNumber, false, tc.getInput(), tc.getExpectedOutput(), "", compileOutput, caseRuntimeMs, memoryKb, "Compilation Error")),
+                            List.of(TestCaseResultFactory.create(tc, caseNumber, false, "", compileOutput, caseRuntimeMs, memoryKb, "Compilation Error", null)),
                             Instant.now()
                         );
                     }
@@ -141,26 +145,26 @@ public class Judge0Adapter implements CodeExecutionProvider {
                     if (statusId == 5) { // Time Limit Exceeded
                         overallVerdict = "TIME_LIMIT_EXCEEDED";
                         overallError = "Time Limit Exceeded";
-                        results.add(new TestCaseResultDto(caseNumber, false, tc.getInput(), tc.getExpectedOutput(), actualOutput, "Time Limit Exceeded", caseRuntimeMs, memoryKb, "Time Limit Exceeded", userStdout));
+                        results.add(TestCaseResultFactory.create(tc, caseNumber, false, actualOutput, "Time Limit Exceeded", caseRuntimeMs, memoryKb, "Time Limit Exceeded", userStdout));
                         break;
                     }
 
                     if (statusId >= 7 && statusId <= 12) { // Runtime Error
                         overallVerdict = "RUNTIME_ERROR";
                         overallError = stderr.isBlank() ? statusDesc : stderr;
-                        results.add(new TestCaseResultDto(caseNumber, false, tc.getInput(), tc.getExpectedOutput(), actualOutput, overallError, caseRuntimeMs, memoryKb, "Runtime Error", userStdout));
+                        results.add(TestCaseResultFactory.create(tc, caseNumber, false, actualOutput, overallError, caseRuntimeMs, memoryKb, "Runtime Error", userStdout));
                         break;
                     }
 
                     boolean passed = harnessGenerator.compareOutputs(actualOutput, tc.getExpectedOutput());
                     if (passed) {
                         passedCount++;
-                        results.add(new TestCaseResultDto(caseNumber, true, tc.getInput(), tc.getExpectedOutput(), actualOutput, null, caseRuntimeMs, memoryKb, "Passed", userStdout));
+                        results.add(TestCaseResultFactory.create(tc, caseNumber, true, actualOutput, null, caseRuntimeMs, memoryKb, "Passed", userStdout));
                     } else {
                         if ("ACCEPTED".equals(overallVerdict)) {
                             overallVerdict = "WRONG_ANSWER";
                         }
-                        results.add(new TestCaseResultDto(caseNumber, false, tc.getInput(), tc.getExpectedOutput(), actualOutput, "Output did not match expected result", caseRuntimeMs, memoryKb, "Wrong Answer", userStdout));
+                        results.add(TestCaseResultFactory.create(tc, caseNumber, false, actualOutput, "Output did not match expected result", caseRuntimeMs, memoryKb, "Wrong Answer", userStdout));
                     }
                 } catch (Exception parseEx) {
                     log.error("Failed to parse Judge0 response: {}", parseEx.getMessage());

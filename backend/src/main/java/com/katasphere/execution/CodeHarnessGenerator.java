@@ -188,11 +188,10 @@ public class CodeHarnessGenerator {
 
     private String generateJavaHarness(String sourceCode, String input) {
         String cleanInput = input != null ? input.trim() : "";
-        String escapedInput = cleanInput
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
-            .replace("\r", "");
+        // Base64-encode fallback input to prevent Java Unicode-escape (\u0022) string literal breakout
+        String b64Input = java.util.Base64.getEncoder().encodeToString(
+            cleanInput.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
 
         StringBuilder userImports = new StringBuilder();
         StringBuilder cleanCode = new StringBuilder();
@@ -209,22 +208,27 @@ public class CodeHarnessGenerator {
         }
 
         String className = "Solution";
-        Matcher classMatcher = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z0-9_]+)").matcher(cleanCode.toString());
+        Matcher classMatcher = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z_][A-Za-z0-9_]*)").matcher(cleanCode.toString());
         if (classMatcher.find()) {
-            className = classMatcher.group(1);
+            String candidate = classMatcher.group(1);
+            if (candidate.matches("^[A-Za-z_][A-Za-z0-9_]*$")) {
+                className = candidate;
+            }
         }
 
-        String finalUserCode = cleanCode.toString().replaceAll("public\\s+class\\s+" + className, "class " + className);
+        String finalUserCode = cleanCode.toString().replaceAll("public\\s+class\\s+" + className + "\\b", "class " + className);
 
         return "import java.util.*;\n" +
             "import java.util.stream.*;\n" +
             "import java.lang.reflect.*;\n" +
             "import java.math.*;\n" +
+            "import java.nio.charset.StandardCharsets;\n" +
             userImports + "\n" +
             "public class KatasphereRunner {\n" +
             "    public static void main(String[] args) {\n" +
             "        try {\n" +
-            "            String input = args != null && args.length > 0 ? args[0] : \"" + escapedInput + "\";\n" +
+            "            String fallbackInput = new String(Base64.getDecoder().decode(\"" + b64Input + "\"), StandardCharsets.UTF_8);\n" +
+            "            String input = args != null && args.length > 0 ? args[0] : fallbackInput;\n" +
             "            Class<?> clazz = Class.forName(\"" + className + "\");\n" +
             "            Object instance = clazz.getDeclaredConstructor().newInstance();\n" +
             "            List<String> raw = extractTokens(input);\n" +
@@ -258,7 +262,8 @@ public class CodeHarnessGenerator {
             "            if (res == null) strRes = \"null\";\n" +
             "            else if (res instanceof int[]) strRes = Arrays.toString((int[]) res);\n" +
             "            else if (res instanceof long[]) strRes = Arrays.toString((long[]) res);\n" +
-            "            else if (res instanceof double[]) strRes = String.format(Locale.US, \"%.5f\", (Double) res);\n" +
+            "            else if (res instanceof double[]) strRes = Arrays.toString((double[]) res);\n" +
+            "            else if (res instanceof Double) strRes = String.format(Locale.US, \"%.5f\", (Double) res);\n" +
             "            else if (res instanceof boolean[]) strRes = Arrays.toString((boolean[]) res);\n" +
             "            else if (res instanceof char[]) strRes = new String((char[]) res);\n" +
             "            else if (res instanceof int[][]) strRes = Arrays.deepToString((int[][]) res);\n" +

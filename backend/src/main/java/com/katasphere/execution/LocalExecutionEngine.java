@@ -133,17 +133,8 @@ public class LocalExecutionEngine {
             if (runResult.timedOut()) {
                 overallVerdict = "TIME_LIMIT_EXCEEDED";
                 overallError = "Time Limit Exceeded (" + DEFAULT_TIMEOUT_MS + "ms timeout)";
-                results.add(new TestCaseResultDto(
-                    caseNumber,
-                    false,
-                    tc.getInput(),
-                    tc.getExpectedOutput(),
-                    actualOutput,
-                    overallError,
-                    elapsed,
-                    runResult.memoryKb(),
-                    "Time Limit Exceeded",
-                    userStdout
+                results.add(TestCaseResultFactory.create(
+                    tc, caseNumber, false, actualOutput, overallError, elapsed, runResult.memoryKb(), "Time Limit Exceeded", userStdout
                 ));
                 break;
             } else if (runResult.exitCode() != 0 || (runResult.stderr() != null && !runResult.stderr().isBlank())) {
@@ -154,17 +145,8 @@ public class LocalExecutionEngine {
                 String status = isCompile ? "Compilation Error" : "Runtime Error";
                 overallVerdict = isCompile ? "COMPILATION_ERROR" : "RUNTIME_ERROR";
                 overallError = err;
-                results.add(new TestCaseResultDto(
-                    caseNumber,
-                    false,
-                    tc.getInput(),
-                    tc.getExpectedOutput(),
-                    actualOutput,
-                    overallError,
-                    elapsed,
-                    runResult.memoryKb(),
-                    status,
-                    userStdout
+                results.add(TestCaseResultFactory.create(
+                    tc, caseNumber, false, actualOutput, overallError, elapsed, runResult.memoryKb(), status, userStdout
                 ));
                 break;
             }
@@ -172,33 +154,15 @@ public class LocalExecutionEngine {
             boolean passed = harnessGenerator.compareOutputs(actualOutput, tc.getExpectedOutput());
             if (passed) {
                 passedCount++;
-                results.add(new TestCaseResultDto(
-                    caseNumber,
-                    true,
-                    tc.getInput(),
-                    tc.getExpectedOutput(),
-                    actualOutput,
-                    null,
-                    elapsed,
-                    runResult.memoryKb(),
-                    "Passed",
-                    userStdout
+                results.add(TestCaseResultFactory.create(
+                    tc, caseNumber, true, actualOutput, null, elapsed, runResult.memoryKb(), "Passed", userStdout
                 ));
             } else {
                 if ("ACCEPTED".equals(overallVerdict)) {
                     overallVerdict = "WRONG_ANSWER";
                 }
-                results.add(new TestCaseResultDto(
-                    caseNumber,
-                    false,
-                    tc.getInput(),
-                    tc.getExpectedOutput(),
-                    actualOutput,
-                    "Output did not match expected result",
-                    elapsed,
-                    runResult.memoryKb(),
-                    "Wrong Answer",
-                    userStdout
+                results.add(TestCaseResultFactory.create(
+                    tc, caseNumber, false, actualOutput, "Output did not match expected result", elapsed, runResult.memoryKb(), "Wrong Answer", userStdout
                 ));
                 if (testCases.size() > 3) {
                     break;
@@ -313,17 +277,8 @@ public class LocalExecutionEngine {
                 if (runResult.timedOut()) {
                     overallVerdict = "TIME_LIMIT_EXCEEDED";
                     overallError = "Time Limit Exceeded (" + DEFAULT_TIMEOUT_MS + "ms timeout)";
-                    results.add(new TestCaseResultDto(
-                        caseNumber,
-                        false,
-                        tc.getInput(),
-                        tc.getExpectedOutput(),
-                        actualOutput,
-                        overallError,
-                        elapsed,
-                        28500L,
-                        "Time Limit Exceeded",
-                        userStdout
+                    results.add(TestCaseResultFactory.create(
+                        tc, caseNumber, false, actualOutput, overallError, elapsed, 28500L, "Time Limit Exceeded", userStdout
                     ));
                     break;
                 } else if (runResult.exitCode() != 0 || (runResult.stderr() != null && !runResult.stderr().isBlank())) {
@@ -332,17 +287,8 @@ public class LocalExecutionEngine {
                         : "Process exited with code " + runResult.exitCode();
                     overallVerdict = "RUNTIME_ERROR";
                     overallError = err;
-                    results.add(new TestCaseResultDto(
-                        caseNumber,
-                        false,
-                        tc.getInput(),
-                        tc.getExpectedOutput(),
-                        actualOutput,
-                        overallError,
-                        elapsed,
-                        28500L,
-                        "Runtime Error",
-                        userStdout
+                    results.add(TestCaseResultFactory.create(
+                        tc, caseNumber, false, actualOutput, overallError, elapsed, 28500L, "Runtime Error", userStdout
                     ));
                     break;
                 }
@@ -350,33 +296,15 @@ public class LocalExecutionEngine {
                 boolean passed = harnessGenerator.compareOutputs(actualOutput, tc.getExpectedOutput());
                 if (passed) {
                     passedCount++;
-                    results.add(new TestCaseResultDto(
-                        caseNumber,
-                        true,
-                        tc.getInput(),
-                        tc.getExpectedOutput(),
-                        actualOutput,
-                        null,
-                        elapsed,
-                        28500L,
-                        "Passed",
-                        userStdout
+                    results.add(TestCaseResultFactory.create(
+                        tc, caseNumber, true, actualOutput, null, elapsed, 28500L, "Passed", userStdout
                     ));
                 } else {
                     if ("ACCEPTED".equals(overallVerdict)) {
                         overallVerdict = "WRONG_ANSWER";
                     }
-                    results.add(new TestCaseResultDto(
-                        caseNumber,
-                        false,
-                        tc.getInput(),
-                        tc.getExpectedOutput(),
-                        actualOutput,
-                        "Output did not match expected result",
-                        elapsed,
-                        28500L,
-                        "Wrong Answer",
-                        userStdout
+                    results.add(TestCaseResultFactory.create(
+                        tc, caseNumber, false, actualOutput, "Output did not match expected result", elapsed, 28500L, "Wrong Answer", userStdout
                     ));
                     if (testCases.size() > 3) {
                         break;
@@ -419,50 +347,16 @@ public class LocalExecutionEngine {
             return runPython(sourceCode, input);
         } else if ("JAVASCRIPT".equals(lang)) {
             return runNode(sourceCode, input);
-        } else if ("JAVA".equals(lang)) {
-            return runJava(sourceCode, input);
         } else {
-            return simulateExecution(sourceCode, input);
-        }
-    }
-
-    private SingleRunResult runJava(String sourceCode, String input) {
-        String executable = isCommandAvailable("java") ? "java" : null;
-        if (executable == null) {
-            log.warn("java is not available in PATH, falling back to simulator");
-            return simulateExecution(sourceCode, input);
-        }
-
-        Path tempDir = null;
-        try {
-            tempDir = Files.createTempDirectory("katasphere_java_single_");
-            String harnessCode = harnessGenerator.generateHarness("JAVA", sourceCode, input);
-            Path tempFile = tempDir.resolve("KatasphereRunner.java");
-            Files.writeString(tempFile, harnessCode, StandardCharsets.UTF_8);
-
-            ProcessBuilder pb = new ProcessBuilder(
-                executable,
-                "-Xmx128m",
-                "-Xms32m",
-                "-XX:+UseSerialGC",
-                tempFile.toAbsolutePath().toString()
-            );
-            pb.directory(tempDir.toFile());
-            ProcessExecutionResult res = runProcessWithTimeout(pb, DEFAULT_TIMEOUT_MS, null);
-            return new SingleRunResult(res.exitCode(), res.stdout(), res.stderr(), res.timedOut(), 28500L);
-        } catch (Exception e) {
-            log.error("Local java single execution error: {}", e.getMessage(), e);
-            return new SingleRunResult(1, "", e.getMessage(), false, 0L);
-        } finally {
-            deleteRecursively(tempDir);
+            return runtimeUnavailableError(lang);
         }
     }
 
     private SingleRunResult runPython(String sourceCode, String input) {
         String executable = isCommandAvailable("python3") ? "python3" : (isCommandAvailable("python") ? "python" : null);
         if (executable == null) {
-            log.warn("Neither python3 nor python is available in PATH, falling back to simulator");
-            return simulateExecution(sourceCode, input);
+            log.warn("Neither python3 nor python is available in PATH");
+            return runtimeUnavailableError("PYTHON");
         }
 
         Path tempFile = null;
@@ -489,8 +383,8 @@ public class LocalExecutionEngine {
     private SingleRunResult runNode(String sourceCode, String input) {
         String executable = isCommandAvailable("node") ? "node" : null;
         if (executable == null) {
-            log.warn("node is not available in PATH, falling back to simulator");
-            return simulateExecution(sourceCode, input);
+            log.warn("node is not available in PATH");
+            return runtimeUnavailableError("JAVASCRIPT");
         }
 
         Path tempFile = null;
@@ -512,11 +406,14 @@ public class LocalExecutionEngine {
         }
     }
 
-    private SingleRunResult simulateExecution(String sourceCode, String input) {
-        if (sourceCode.contains("return [0, 1]") || sourceCode.contains("return [0,1]") || sourceCode.contains("return true") || sourceCode.contains("return 3")) {
-            return new SingleRunResult(0, "49", null, false, 8000L);
-        }
-        return new SingleRunResult(0, "0", null, false, 8000L);
+    private SingleRunResult runtimeUnavailableError(String language) {
+        return new SingleRunResult(
+            1,
+            "",
+            "Execution runtime for " + language + " is not installed on this server node. Please use Java, Python, or JavaScript, or configure Judge0.",
+            false,
+            0L
+        );
     }
 
     private ProcessExecutionResult runProcessWithTimeout(ProcessBuilder pb, long timeoutMs, String stdinInput) {
@@ -644,9 +541,8 @@ public class LocalExecutionEngine {
 
     private void deleteRecursively(Path path) {
         if (path == null || !Files.exists(path)) return;
-        try {
-            Files.walk(path)
-                .sorted(java.util.Comparator.reverseOrder())
+        try (var walk = Files.walk(path)) {
+            walk.sorted(java.util.Comparator.reverseOrder())
                 .forEach(p -> {
                     try { Files.deleteIfExists(p); } catch (Exception ignored) {}
                 });

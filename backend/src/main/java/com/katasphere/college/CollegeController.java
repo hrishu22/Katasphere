@@ -18,10 +18,16 @@ public class CollegeController {
 
     private final CollegeService collegeService;
     private final CurrentUserResolver currentUserResolver;
+    private final boolean billingDemoModeEnabled;
 
-    public CollegeController(CollegeService collegeService, CurrentUserResolver currentUserResolver) {
+    public CollegeController(
+        CollegeService collegeService,
+        CurrentUserResolver currentUserResolver,
+        @org.springframework.beans.factory.annotation.Value("${katasphere.billing.demo-mode-enabled:true}") boolean billingDemoModeEnabled
+    ) {
         this.collegeService = collegeService;
         this.currentUserResolver = currentUserResolver;
+        this.billingDemoModeEnabled = billingDemoModeEnabled;
     }
 
     /** Public/student autocomplete directory of registered colleges with their College Unique IDs. */
@@ -102,6 +108,11 @@ public class CollegeController {
     public ResponseEntity<ApiResponse<CollegeAdminDto>> selectOrExtendPlan(
         @Valid @RequestBody SelectCollegePlanRequest req, HttpServletRequest request
     ) {
+        if (!billingDemoModeEnabled) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
+                ApiResponse.error("Direct self-service plan activation is disabled in production. Complete payment via verified checkout.")
+            );
+        }
         User user = resolveCurrentUser(request);
         if (user == null) return unauthorized();
         try {
@@ -118,6 +129,11 @@ public class CollegeController {
     public ResponseEntity<ApiResponse<CollegeAdminDto>> topUpContests(
         @Valid @RequestBody TopUpContestsRequest req, HttpServletRequest request
     ) {
+        if (!billingDemoModeEnabled) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
+                ApiResponse.error("Direct demo contest top-up is disabled in production. Complete payment via verified checkout.")
+            );
+        }
         User user = resolveCurrentUser(request);
         if (user == null) return unauthorized();
         try {

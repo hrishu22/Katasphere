@@ -1,5 +1,6 @@
 package com.katasphere.execution;
 
+import com.katasphere.config.CacheConfig;
 import com.katasphere.execution.dto.ExecutionResultDto;
 import com.katasphere.execution.dto.RunCodeRequest;
 import com.katasphere.execution.dto.SubmissionDto;
@@ -9,6 +10,8 @@ import com.katasphere.problem.*;
 import com.katasphere.submission.Submission;
 import com.katasphere.submission.SubmissionRepository;
 import com.katasphere.user.User;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,13 +30,15 @@ public class ExecutionService {
     private final CodeExecutionProvider executionProvider;
     private final TransactionTemplate readTx;
     private final TransactionTemplate writeTx;
+    private final CacheManager cacheManager;
 
     public ExecutionService(
         ProblemRepository problemRepository,
         TestCaseRepository testCaseRepository,
         SubmissionRepository submissionRepository,
         CodeExecutionProvider executionProvider,
-        PlatformTransactionManager transactionManager
+        PlatformTransactionManager transactionManager,
+        CacheManager cacheManager
     ) {
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
@@ -42,6 +47,7 @@ public class ExecutionService {
         this.readTx = new TransactionTemplate(transactionManager);
         this.readTx.setReadOnly(true);
         this.writeTx = new TransactionTemplate(transactionManager);
+        this.cacheManager = cacheManager;
     }
 
     private record PreparedExecution(UUID problemId, String problemSlug, List<TestCase> testCases) {}
@@ -115,7 +121,7 @@ public class ExecutionService {
         }
         final TestCaseResultDto finalFailedCase = failedCase;
 
-        return writeTx.execute(status -> {
+        SubmissionDto saved = writeTx.execute(status -> {
             Problem problem = problemRepository.findById(prepared.problemId())
                 .orElseThrow(() -> new IllegalArgumentException("Problem not found: " + prepared.problemSlug()));
 
@@ -135,6 +141,14 @@ public class ExecutionService {
             submission = submissionRepository.save(submission);
             return SubmissionDto.fromEntity(submission, finalFailedCase);
         });
+
+        if (user != null && user.getId() != null) {
+            Cache dashCache = cacheManager.getCache(CacheConfig.USER_DASHBOARD);
+            if (dashCache != null) {
+                dashCache.evict(user.getId());
+            }
+        }
+        return saved;
     }
 
     @Transactional(readOnly = true)

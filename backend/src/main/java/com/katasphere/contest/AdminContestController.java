@@ -39,7 +39,7 @@ public class AdminContestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Authentication required"));
         }
-        if (user.getCollegeId() != null && !"COLLEGE_ADMIN".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
+        if (!isCollegeAdminOrPowerUser(user)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("College Admin access required"));
         }
@@ -113,7 +113,7 @@ public class AdminContestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Authentication required"));
         }
-        if (user.getCollegeId() != null && !"COLLEGE_ADMIN".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
+        if (!isCollegeAdminOrPowerUser(user)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("College Admin access required"));
         }
@@ -138,7 +138,7 @@ public class AdminContestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Authentication required"));
         }
-        if (user.getCollegeId() != null && !"COLLEGE_ADMIN".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
+        if (!isCollegeAdminOrPowerUser(user)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("College Admin access required"));
         }
@@ -163,7 +163,7 @@ public class AdminContestController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(ApiResponse.error("Authentication required"));
         }
-        if (user.getCollegeId() != null && !"COLLEGE_ADMIN".equalsIgnoreCase(user.getRole()) && !"ADMIN".equalsIgnoreCase(user.getRole())) {
+        if (!isCollegeAdminOrPowerUser(user)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("College Admin access required"));
         }
@@ -187,6 +187,9 @@ public class AdminContestController {
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Authentication required");
         }
+        if (!isCollegeAdminOrPowerUser(user)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("College Admin access required");
+        }
 
         try {
             contestService.requireManageable(slug, user); // tenant isolation
@@ -200,6 +203,13 @@ public class AdminContestController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(e.getMessage());
         }
+    }
+
+    private boolean isCollegeAdminOrPowerUser(User user) {
+        if (user == null) return false;
+        return currentUserResolver.isPowerUser(user)
+            || "COLLEGE_ADMIN".equalsIgnoreCase(user.getRole())
+            || "ADMIN".equalsIgnoreCase(user.getRole());
     }
 
     private User resolveCurrentUser(HttpServletRequest request) {

@@ -70,19 +70,19 @@ export const metadata: Metadata = {
       "Practice algorithmic challenges with real multi-language execution, instant judge feedback, and comprehensive test telemetry.",
     images: [
       {
-        url: "/og-image.png",
-        width: 1200,
-        height: 630,
+        url: "/icon.svg",
+        width: 512,
+        height: 512,
         alt: "Katasphere — Full-Stack Coding Practice Platform",
       },
     ],
   },
   twitter: {
-    card: "summary_large_image",
+    card: "summary",
     title: "Katasphere — Master Coding Interviews with Real Practice",
     description:
       "Practice algorithmic challenges with real multi-language execution, instant judge feedback, and comprehensive test telemetry.",
-    images: ["/og-image.png"],
+    images: ["/icon.svg"],
     creator: "@katasphere",
   },
   robots: {
@@ -99,9 +99,6 @@ export const metadata: Metadata = {
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },
-    ],
-    apple: [
-      { url: "/apple-icon.png", sizes: "180x180", type: "image/png" },
     ],
   },
 };

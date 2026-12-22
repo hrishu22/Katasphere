@@ -322,4 +322,80 @@ class SecurityHardeningRegressionTest {
         assertThat(sampleResult.testCases())
             .noneMatch(tc -> "SECRET_HIDDEN_INPUT".equals(tc.input()) || "SECRET_HIDDEN_OUTPUT".equals(tc.expectedOutput()));
     }
+
+    @Test
+    void hiddenTestCasesAndStdoutAreRedactedInExecutionResults() {
+        TestCase hiddenCase = new TestCase(null, 1, "SECRET_HIDDEN_INPUT_99", "SECRET_HIDDEN_EXPECTED_99", true);
+        String sneakyPy = "def solve(x):\n    print('LEAK:' + str(x))\n    return 'WRONG'\n";
+
+        ExecutionResultDto result = localExecutionEngine.execute("PYTHON", sneakyPy, List.of(hiddenCase), "secret-prob");
+
+        assertThat(result.verdict()).isEqualTo("WRONG_ANSWER");
+        assertThat(result.testCases()).hasSize(1);
+        var tcResult = result.testCases().get(0);
+        assertThat(tcResult.input()).isEqualTo("[Hidden Test Case]");
+        assertThat(tcResult.expectedOutput()).isEqualTo("[Hidden Test Case]");
+        assertThat(tcResult.actualOutput()).isEqualTo("[Hidden Test Case]");
+        assertThat(tcResult.stdout()).isNull();
+    }
+
+    @Test
+    void javaHarnessUsesBase64ForFallbackInputAndFormatsDoubleArraysSafely() {
+        String unicodeBreakout = "\\u0022; System.exit(99); //";
+        String javaDoubleCode = """
+            class Solution {
+                public double[] getRates(int n) {
+                    return new double[]{1.5, 2.5};
+                }
+            }
+            """;
+
+        String harness = codeHarnessGenerator.generateHarness("JAVA", javaDoubleCode, unicodeBreakout);
+        assertThat(harness).contains("Base64.getDecoder().decode");
+        assertThat(harness).doesNotContain("System.exit(99)");
+
+        ExecutionResultDto result = localExecutionEngine.execute(
+            "JAVA",
+            javaDoubleCode,
+            List.of(new TestCase(null, 1, "n = 2", "[1.5, 2.5]", false)),
+            "rates-test"
+        );
+        assertThat(result.verdict()).isEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void unsupportedRuntimeReturnsExplicitErrorInsteadOfFakeAccepted() {
+        // Previously simulateExecution returned "49" whenever sourceCode contained "return true"
+        ExecutionResultDto result = localExecutionEngine.execute(
+            "CPP",
+            "// return true\nint main() { return 0; }",
+            List.of(new TestCase(null, 1, "1", "49", false)),
+            "cpp-fake-check"
+        );
+        assertThat(result.verdict()).isEqualTo("RUNTIME_ERROR");
+        assertThat(result.passedTestCases()).isZero();
+        assertThat(result.errorMessage()).contains("not installed");
+    }
+
+    @Test
+    void normalUserIsBlockedFromAdminContestsAndUnconfiguredOAuthTokensAreRejected() throws Exception {
+        User normalUser = userRepository.save(new User("Plain User", "plain.user@example.com", "pw"));
+        String token = tokenProvider.createToken(normalUser.getId(), normalUser.getEmail(), normalUser.getRole());
+
+        // Normal user (collegeId == null, role == USER) must get 403 Forbidden on /api/v1/admin/contests
+        mockMvc.perform(get("/api/v1/admin/contests")
+                .header("Authorization", "Bearer " + token))
+            .andExpect(status().isForbidden());
+
+        // Unconfigured direct Google ID/Access tokens must be rejected (no confused-deputy bypass)
+        mockMvc.perform(post("/api/v1/auth/google")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"idToken\":\"fake.id.token\"}"))
+            .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/v1/auth/google")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"googleAccessToken\":\"fake.access.token\"}"))
+            .andExpect(status().isBadRequest());
+    }
 }

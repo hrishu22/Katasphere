@@ -13,13 +13,15 @@ WORKDIR /app
 # Install Python 3 and Node.js so local execution engine supports all languages
 RUN apk add --no-cache python3 nodejs
 
-# Run as non-root user for security
+# Create non-root user and assign ownership of application artifact
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+COPY --chown=appuser:appgroup --from=builder /app/target/katasphere-backend.jar app.jar
 USER appuser
-
-COPY --from=builder /app/target/katasphere-backend.jar app.jar
 
 ENV PORT=8080
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=25s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT}/api/v1/health" > /dev/null || exit 1
 
 ENTRYPOINT ["sh", "-c", "exec java -Djava.security.egd=file:/dev/./urandom -XX:TieredStopAtLevel=1 -Dspring.jmx.enabled=false -Xms64m -Xmx384m -jar app.jar"]

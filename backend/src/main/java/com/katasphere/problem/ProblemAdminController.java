@@ -48,12 +48,20 @@ public class ProblemAdminController {
 
     @PostMapping("/batch")
     public ResponseEntity<ApiResponse<List<ProblemDetailDto>>> importBatch(
-        @RequestBody List<CreateProblemRequest> requests,
+        @Valid @RequestBody List<@Valid CreateProblemRequest> requests,
         HttpServletRequest httpRequest
     ) {
         if (!isAuthorizedPowerUser(httpRequest)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(ApiResponse.error("Access denied. Only the Platform Power User can import challenges."));
+        }
+        if (requests == null || requests.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error("Batch import list cannot be empty."));
+        }
+        if (requests.size() > 100) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiResponse.error("Batch import is capped at 100 problems per request."));
         }
 
         List<ProblemDetailDto> problems = problemAdminService.importProblemsBatch(requests);

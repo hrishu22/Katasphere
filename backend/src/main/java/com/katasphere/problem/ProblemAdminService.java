@@ -99,19 +99,22 @@ public class ProblemAdminService {
             }
         }
 
-        // Process Test Cases
+        // Process Test Cases (replace cleanly on update so re-saving does not duplicate test cases)
         if (request.testCases() != null) {
+            testCaseRepository.deleteByProblem(problem);
+            testCaseRepository.flush();
             int pos = 1;
+            List<TestCase> casesToSave = new ArrayList<>(request.testCases().size());
             for (CreateProblemRequest.TestCaseInput tc : request.testCases()) {
-                TestCase testCase = new TestCase(
+                casesToSave.add(new TestCase(
                     problem,
                     tc.position() > 0 ? tc.position() : pos++,
                     tc.input(),
                     tc.expectedOutput(),
                     tc.isHidden()
-                );
-                testCaseRepository.save(testCase);
+                ));
             }
+            testCaseRepository.saveAll(casesToSave);
         }
 
         return ProblemDetailDto.fromEntity(problemRepository.save(problem));

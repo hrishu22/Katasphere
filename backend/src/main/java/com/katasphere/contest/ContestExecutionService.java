@@ -3,7 +3,7 @@ package com.katasphere.contest;
 import com.katasphere.config.CacheConfig;
 import com.katasphere.contest.dto.ContestSubmissionDto;
 import com.katasphere.contest.dto.ContestSubmitCodeRequest;
-import com.katasphere.execution.LocalExecutionEngine;
+import com.katasphere.execution.CodeExecutionProvider;
 import com.katasphere.execution.dto.ExecutionResultDto;
 import com.katasphere.execution.dto.RunCodeRequest;
 import com.katasphere.problem.Problem;
@@ -31,7 +31,7 @@ public class ContestExecutionService {
     private final ContestSubmissionRepository contestSubmissionRepository;
     private final ProblemRepository problemRepository;
     private final TestCaseRepository testCaseRepository;
-    private final LocalExecutionEngine executionEngine;
+    private final CodeExecutionProvider executionProvider;
     private final TransactionTemplate writeTx;
     private final CacheManager cacheManager;
 
@@ -42,7 +42,7 @@ public class ContestExecutionService {
         ContestSubmissionRepository contestSubmissionRepository,
         ProblemRepository problemRepository,
         TestCaseRepository testCaseRepository,
-        LocalExecutionEngine executionEngine,
+        CodeExecutionProvider executionProvider,
         PlatformTransactionManager transactionManager,
         CacheManager cacheManager
     ) {
@@ -52,7 +52,7 @@ public class ContestExecutionService {
         this.contestSubmissionRepository = contestSubmissionRepository;
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
-        this.executionEngine = executionEngine;
+        this.executionProvider = executionProvider;
         this.writeTx = new TransactionTemplate(transactionManager);
         this.cacheManager = cacheManager;
     }
@@ -115,7 +115,7 @@ public class ContestExecutionService {
             throw new IllegalStateException(prepared.expiredMessage());
         }
 
-        return executionEngine.execute(
+        return executionProvider.execute(
             request.language().toUpperCase(),
             request.sourceCode(),
             prepared.testCases(),
@@ -173,7 +173,7 @@ public class ContestExecutionService {
         }
 
         // Execute code strictly outside any DB transaction
-        ExecutionResultDto execResult = executionEngine.execute(
+        ExecutionResultDto execResult = executionProvider.execute(
             request.language().toUpperCase(),
             request.sourceCode(),
             prepared.testCases(),

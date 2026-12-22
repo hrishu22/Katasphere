@@ -252,7 +252,7 @@ public class ContestService {
 
     private boolean isPowerUser(User user) {
         return user != null && ("POWER_USER".equalsIgnoreCase(user.getRole())
-            || "hrishu22@gmail.com".equalsIgnoreCase(user.getEmail()));
+            || com.katasphere.auth.PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(user.getEmail()));
     }
 
     private boolean isAdminOfTenant(Contest c, User user) {

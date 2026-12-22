@@ -27,6 +27,8 @@ public class CacheConfig {
     public static final String COLLEGE_PLANS = "collegePlans";
     public static final String COMPANY_CATALOG = "companyCatalog";
     public static final String CONTEST_LEADERBOARD = "contestLeaderboard";
+    public static final String USER_DASHBOARD = "userDashboard";
+    public static final String POWER_ADMIN_OVERVIEW = "powerAdminOverview";
 
     @Bean
     public CacheManager cacheManager() {
@@ -39,7 +41,9 @@ public class CacheConfig {
             buildCache(COLLEGE_SUGGESTIONS, 128, Duration.ofMinutes(5)),
             buildCache(COLLEGE_PLANS, 8, Duration.ofMinutes(60)),
             buildCache(COMPANY_CATALOG, 64, Duration.ofMinutes(15)),
-            buildCache(CONTEST_LEADERBOARD, 256, Duration.ofSeconds(5))
+            buildCache(CONTEST_LEADERBOARD, 256, Duration.ofSeconds(5)),
+            buildCache(USER_DASHBOARD, 1000, Duration.ofSeconds(30)),
+            buildCache(POWER_ADMIN_OVERVIEW, 4, Duration.ofSeconds(30))
         ));
         return manager;
     }

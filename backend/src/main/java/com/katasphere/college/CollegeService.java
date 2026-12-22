@@ -12,6 +12,7 @@ import com.katasphere.user.User;
 import com.katasphere.user.UserRepository;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -56,15 +57,11 @@ public class CollegeService {
     @Transactional(readOnly = true)
     public List<CollegeSuggestionDto> getSuggestions(String query) {
         String q = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-        return collegeRepository.findAllByOrderByNameAsc().stream()
-            .filter(c -> q.isEmpty()
-                || c.getName().toLowerCase(Locale.ROOT).contains(q)
-                || c.getCollegeCode().toLowerCase(Locale.ROOT).contains(q)
-                || (c.getCity() != null && c.getCity().toLowerCase(Locale.ROOT).contains(q))
-                || (c.getState() != null && c.getState().toLowerCase(Locale.ROOT).contains(q))
-                || (c.getDepartment() != null && c.getDepartment().toLowerCase(Locale.ROOT).contains(q))
-            )
-            .limit(25)
+        PageRequest top25 = PageRequest.of(0, 25);
+        List<College> matches = q.isEmpty()
+            ? collegeRepository.findAllByOrderByNameAsc(top25)
+            : collegeRepository.searchSuggestions("%" + q + "%", top25);
+        return matches.stream()
             .map(c -> new CollegeSuggestionDto(
                 c.getId(),
                 c.getCollegeCode(),
@@ -154,6 +151,7 @@ public class CollegeService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = CacheConfig.COLLEGE_SUGGESTIONS, allEntries = true)
     public CollegeAdminDto update(User admin, RegisterCollegeRequest req) {
         College c = requireVerifiedCollegeAdmin(admin);
         apply(c, req);

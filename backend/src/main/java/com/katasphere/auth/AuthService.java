@@ -104,7 +104,7 @@ public class AuthService {
         User user = new User(request.name().trim(), normalizedEmail, null);
         user.setPremium(false);
         user.setPremiumPurchasedAt(null);
-        if ("hrishu22@gmail.com".equalsIgnoreCase(normalizedEmail)) {
+        if (PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(normalizedEmail)) {
             user.setRole("POWER_USER");
         } else if (isCollegeAdmin) {
             user.setRole("COLLEGE_ADMIN");
@@ -157,7 +157,7 @@ public class AuthService {
             .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
 
         AuthIdentity authIdentity = authIdentityRepository.findByUserAndProvider(user, "LOCAL")
-            .orElseThrow(() -> new IllegalArgumentException("This account uses Google or OTP sign-in. Please sign in with Google or Email OTP."));
+            .orElseThrow(() -> new IllegalArgumentException("Invalid email or password"));
 
         if (!passwordEncoder.matches(request.password(), authIdentity.getPasswordHash())) {
             throw new IllegalArgumentException("Invalid email or password");
@@ -172,7 +172,7 @@ public class AuthService {
         String normalizedEmail = request.email().toLowerCase().trim();
 
         User user = userRepository.findByEmailIgnoreCase(normalizedEmail)
-            .orElseThrow(() -> new IllegalArgumentException("No account found with this email. Please register first."));
+            .orElseThrow(() -> new IllegalArgumentException("Invalid email or verification code"));
 
         otpService.verifyAndConsumeOtp(normalizedEmail, request.otp(), "LOGIN");
 
@@ -211,7 +211,7 @@ public class AuthService {
                 user = new User(displayName, normalizedEmail, profile.avatarUrl());
                 user.setPremium(false);
                 user.setPremiumPurchasedAt(null);
-                user.setRole("hrishu22@gmail.com".equalsIgnoreCase(normalizedEmail) ? "POWER_USER" : "USER");
+                user.setRole(PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(normalizedEmail) ? "POWER_USER" : "USER");
                 user = userRepository.save(user);
             }
 
@@ -226,7 +226,7 @@ public class AuthService {
     }
 
     private User reconcileUserRole(User user, String normalizedEmail) {
-        if ("hrishu22@gmail.com".equalsIgnoreCase(normalizedEmail)) {
+        if (PowerUserInitializer.POWER_USER_EMAIL.equalsIgnoreCase(normalizedEmail)) {
             if (!"POWER_USER".equalsIgnoreCase(user.getRole())) {
                 user.setRole("POWER_USER");
                 user = userRepository.save(user);
@@ -251,8 +251,11 @@ public class AuthService {
             throw new IllegalArgumentException("Google authentication payload is required");
         }
 
-        // Path 1: Verify Google ID Token via Google's tokeninfo endpoint
+        // Path 1: Verify Google ID Token via Google's tokeninfo endpoint (requires configured client ID + verified email)
         if (request.idToken() != null && !request.idToken().isBlank()) {
+            if (googleClientId == null || googleClientId.isBlank()) {
+                throw new IllegalArgumentException("Direct Google ID token sign-in is not configured on this server.");
+            }
             try {
                 String encoded = URLEncoder.encode(request.idToken().trim(), StandardCharsets.UTF_8);
                 HttpRequest req = HttpRequest.newBuilder()
@@ -265,8 +268,13 @@ public class AuthService {
                     JsonNode node = objectMapper.readTree(res.body());
                     String email = node.path("email").asText("");
                     String aud = node.path("aud").asText("");
-                    if (googleClientId != null && !googleClientId.isBlank() && !googleClientId.trim().equals(aud)) {
+                    boolean emailVerified = node.path("email_verified").asBoolean(false)
+                        || "true".equalsIgnoreCase(node.path("email_verified").asText(""));
+                    if (!googleClientId.trim().equals(aud)) {
                         throw new IllegalArgumentException("Google ID token audience mismatch");
+                    }
+                    if (!emailVerified) {
+                        throw new IllegalArgumentException("Google account email is not verified");
                     }
                     if (!email.isBlank()) {
                         String sub = node.path("sub").asText(email);
@@ -283,19 +291,46 @@ public class AuthService {
             throw new IllegalArgumentException("Invalid or expired Google ID token");
         }
 
-        // Path 2: Verify Google OAuth2 access token via Google userinfo endpoint
+        // Path 2: Verify Google OAuth2 access token audience via tokeninfo, then fetch verified email via userinfo
         if (request.googleAccessToken() != null && !request.googleAccessToken().isBlank()) {
+            if (googleClientId == null || googleClientId.isBlank()) {
+                throw new IllegalArgumentException("Direct Google access token sign-in is not configured on this server.");
+            }
             try {
+                String accessToken = request.googleAccessToken().trim();
+                String encoded = URLEncoder.encode(accessToken, StandardCharsets.UTF_8);
+                HttpRequest infoReq = HttpRequest.newBuilder()
+                    .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?access_token=" + encoded))
+                    .timeout(Duration.ofSeconds(10))
+                    .GET()
+                    .build();
+                HttpResponse<String> infoRes = httpClient.send(infoReq, HttpResponse.BodyHandlers.ofString());
+                if (infoRes.statusCode() != 200) {
+                    throw new IllegalArgumentException("Invalid or expired Google access token");
+                }
+                JsonNode infoNode = objectMapper.readTree(infoRes.body());
+                String aud = infoNode.path("aud").asText("");
+                String azp = infoNode.path("azp").asText("");
+                String expectedClient = googleClientId.trim();
+                if (!expectedClient.equals(aud) && !expectedClient.equals(azp)) {
+                    throw new IllegalArgumentException("Google access token audience mismatch");
+                }
+
                 HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
                     .timeout(Duration.ofSeconds(10))
-                    .header("Authorization", "Bearer " + request.googleAccessToken().trim())
+                    .header("Authorization", "Bearer " + accessToken)
                     .GET()
                     .build();
                 HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
                 if (res.statusCode() == 200) {
                     JsonNode node = objectMapper.readTree(res.body());
                     String email = node.path("email").asText("");
+                    boolean emailVerified = node.path("email_verified").asBoolean(false)
+                        || "true".equalsIgnoreCase(node.path("email_verified").asText(""));
+                    if (!emailVerified) {
+                        throw new IllegalArgumentException("Google account email is not verified");
+                    }
                     if (!email.isBlank()) {
                         String sub = node.path("sub").asText(email);
                         String name = node.path("name").asText("");
@@ -303,13 +338,15 @@ public class AuthService {
                         return new VerifiedGoogleProfile(sub, email, name, picture);
                     }
                 }
+            } catch (IllegalArgumentException e) {
+                throw e;
             } catch (Exception e) {
                 log.warn("Google access token verification failed: {}", e.getMessage());
             }
             throw new IllegalArgumentException("Invalid or expired Google access token");
         }
 
-        // Path 3: Verify Supabase OAuth session access token via Supabase Auth API
+        // Path 3: Verify Supabase OAuth session access token via Supabase Auth API (requires confirmed email)
         if (request.supabaseAccessToken() != null && !request.supabaseAccessToken().isBlank()) {
             try {
                 String baseUrl = supabaseUrl.endsWith("/")
@@ -329,6 +366,11 @@ public class AuthService {
                 if (res.statusCode() == 200) {
                     JsonNode node = objectMapper.readTree(res.body());
                     String email = node.path("email").asText("");
+                    String emailConfirmedAt = node.path("email_confirmed_at").asText("");
+                    String confirmedAt = node.path("confirmed_at").asText("");
+                    if (emailConfirmedAt.isBlank() && confirmedAt.isBlank()) {
+                        throw new IllegalArgumentException("Account email is not verified with identity provider");
+                    }
                     if (!email.isBlank()) {
                         String sub = node.path("id").asText(email);
                         JsonNode meta = node.path("user_metadata");
@@ -337,7 +379,9 @@ public class AuthService {
                         return new VerifiedGoogleProfile(sub, email, name, picture);
                     }
                 }
-                log.warn("Supabase token verification returned HTTP {}: {}", res.statusCode(), res.body());
+                log.warn("Supabase token verification rejected with HTTP {}", res.statusCode());
+            } catch (IllegalArgumentException e) {
+                throw e;
             } catch (Exception e) {
                 log.warn("Supabase token verification failed: {}", e.getMessage());
             }
