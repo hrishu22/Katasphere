@@ -17,9 +17,6 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import java.io.*;
-import java.lang.reflect.Method;
-import java.net.URL;
-import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -38,17 +35,15 @@ public class CodeExecutionTracer {
     private static final int MAX_CONCURRENT_TRACES = 4;
 
     private final Semaphore traceSemaphore = new Semaphore(MAX_CONCURRENT_TRACES, true);
+    private final Map<String, String> resolvedCommandCache = new ConcurrentHashMap<>();
     private final CodeSecurityValidator securityValidator;
-    private final CodeHarnessGenerator harnessGenerator;
     private final ObjectMapper objectMapper;
 
     public CodeExecutionTracer(
         CodeSecurityValidator securityValidator,
-        CodeHarnessGenerator harnessGenerator,
         ObjectMapper objectMapper
     ) {
         this.securityValidator = securityValidator;
-        this.harnessGenerator = harnessGenerator;
         this.objectMapper = objectMapper;
     }
 
@@ -314,7 +309,8 @@ public class CodeExecutionTracer {
             Files.writeString(driverFile, driverCode, StandardCharsets.UTF_8);
 
             String pythonCmd = resolveCommand("python3", "python");
-            ProcessResult pr = runCommand(List.of(pythonCmd, driverFile.toString()), tempDir);
+            // -I: isolated mode (ignore PYTHON* env & user site-packages), -B: no .pyc bytecode writes
+            ProcessResult pr = runCommand(List.of(pythonCmd, "-I", "-B", driverFile.toString()), tempDir);
             return parseTraceProcessOutput("PYTHON_SETTRACE", "PYTHON", codeLines, pr, startMs);
         } finally {
             deleteQuietly(tempDir);
@@ -471,7 +467,7 @@ public class CodeExecutionTracer {
             );
 
             Files.writeString(driverFile, driver, StandardCharsets.UTF_8);
-            ProcessResult pr = runCommand(List.of("node", driverFile.toString()), tempDir);
+            ProcessResult pr = runCommand(List.of("node", "--max-old-space-size=128", driverFile.toString()), tempDir);
             TraceCodeResponse res = parseTraceProcessOutput("JS_INSTRUMENTED", "JAVASCRIPT", codeLines, pr, startMs);
             if (res.tracedFromUserCode() && !res.steps().isEmpty()) {
                 return res;
@@ -628,22 +624,22 @@ public class CodeExecutionTracer {
 
             String className = "Solution";
             String joinedBody = String.join("\n", bodyLines);
-            Matcher cm = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z0-9_]+)").matcher(joinedBody);
+            Matcher cm = Pattern.compile("(?:public\\s+)?class\\s+([A-Za-z_][A-Za-z0-9_]*)").matcher(joinedBody);
             if (cm.find()) {
-                className = cm.group(1);
+                String candidate = cm.group(1);
+                if (candidate.matches("^[A-Za-z_][A-Za-z0-9_]*$")) {
+                    className = candidate;
+                }
             }
 
             String processedUserCode = instrument
                 ? instrumentJavaClass(bodyLines, bodyIndexToOrigLine, className)
-                : joinedBody.replaceAll("public\\s+class\\s+" + className, "class " + className);
+                : joinedBody.replaceAll("public\\s+class\\s+" + className + "\\b", "class " + className);
 
-            String escapedInput = input
-                .replace("\\", "\\\\")
-                .replace("\"", "\\\"")
-                .replace("\n", "\\n")
-                .replace("\r", "");
+            // Base64-encode input to prevent Java Unicode-escape (\u0022) string literal breakout
+            String b64Input = Base64.getEncoder().encodeToString(input.getBytes(StandardCharsets.UTF_8));
 
-            String fullJavaSource = buildJavaTraceHarness(userImports.toString(), processedUserCode, className, escapedInput);
+            String fullJavaSource = buildJavaTraceHarness(userImports.toString(), processedUserCode, className, b64Input);
             Path sourceFile = tempDir.resolve("KsTraceMain.java");
             Files.writeString(sourceFile, fullJavaSource, StandardCharsets.UTF_8);
 
@@ -882,12 +878,13 @@ public class CodeExecutionTracer {
         return sb.toString();
     }
 
-    private String buildJavaTraceHarness(String userImports, String userClassCode, String className, String escapedInput) {
+    private String buildJavaTraceHarness(String userImports, String userClassCode, String className, String b64Input) {
         return "import java.util.*;\n" +
             "import java.util.regex.*;\n" +
             "import java.util.stream.*;\n" +
             "import java.lang.reflect.*;\n" +
             "import java.io.*;\n" +
+            "import java.nio.charset.StandardCharsets;\n" +
             userImports + "\n" +
             "class KsTracer {\n" +
             "    static final int MAX_STEPS = " + MAX_TRACE_STEPS + ";\n" +
@@ -996,8 +993,8 @@ public class CodeExecutionTracer {
             "        String returnValJson = \"null\";\n" +
             "        String errorMsg = null;\n" +
             "        try {\n" +
-            "            System.setOut(new PrintStream(KsTracer.stdoutCapture, true, java.nio.charset.StandardCharsets.UTF_8));\n" +
-            "            String raw = \"" + escapedInput + "\";\n" +
+            "            System.setOut(new PrintStream(KsTracer.stdoutCapture, true, StandardCharsets.UTF_8));\n" +
+            "            String raw = new String(Base64.getDecoder().decode(\"" + b64Input + "\"), StandardCharsets.UTF_8);\n" +
             "            List<String> values = parseInputValues(raw);\n" +
             "            Class<?> solClass = " + className + ".class;\n" +
             "            Object instance = solClass.getDeclaredConstructor().newInstance();\n" +
@@ -1393,17 +1390,16 @@ public class CodeExecutionTracer {
     }
 
     private String resolveCommand(String primary, String fallback) {
-        try {
-            Process p = new ProcessBuilder(primary, "--version").start();
-            if (p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0) {
-                return primary;
-            }
-        } catch (Exception ignored) {}
-        return fallback;
-    }
-
-    private String escapePythonTriple(String s) {
-        return s.replace("\\", "\\\\").replace("'''", "\\'\\'\\'");
+        String key = primary + "|" + fallback;
+        return resolvedCommandCache.computeIfAbsent(key, k -> {
+            try {
+                Process p = new ProcessBuilder(primary, "--version").start();
+                if (p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0) {
+                    return primary;
+                }
+            } catch (Exception ignored) {}
+            return fallback;
+        });
     }
 
     private int countBraces(String line) {

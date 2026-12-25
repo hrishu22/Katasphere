@@ -1,4 +1,6 @@
 /** @type {import('next').NextConfig} */
+const isProd = process.env.NODE_ENV === "production";
+const localConnectSources = isProd ? "" : " http://localhost:8080 http://127.0.0.1:8080";
 const cspDirectives = [
   "default-src 'self'",
   // Next.js + Monaco Editor CDN/workers
@@ -7,7 +9,7 @@ const cspDirectives = [
   "img-src 'self' data: blob: https://lh3.googleusercontent.com https://*.googleusercontent.com https://*.supabase.co",
   "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
   "worker-src 'self' blob:",
-  "connect-src 'self' http://localhost:8080 http://127.0.0.1:8080 https://katasphere.onrender.com https://*.supabase.co https://cdn.jsdelivr.net https://accounts.google.com",
+  `connect-src 'self'${localConnectSources} https://katasphere.onrender.com https://*.supabase.co https://cdn.jsdelivr.net https://accounts.google.com`,
   "frame-ancestors 'self'",
   "base-uri 'self'",
   "form-action 'self'",

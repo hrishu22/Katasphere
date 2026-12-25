@@ -1156,7 +1156,12 @@ export default function AdminContestsPage() {
 
         {/* Live Proctoring Monitor Drawer */}
         {selectedContestForMonitor && (
-          <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex justify-end animate-in fade-in">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Live proctoring monitor for ${selectedContestForMonitor.title}`}
+            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex justify-end animate-in fade-in"
+          >
             <div className="w-full max-w-2xl bg-surface border-l border-surface-border h-full flex flex-col shadow-2xl">
               {/* Drawer Header */}
               <div className="p-6 border-b border-surface-border flex items-center justify-between shrink-0 gap-3">
@@ -1196,7 +1201,9 @@ export default function AdminContestsPage() {
                     <span>Export Gradebook CSV</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => setSelectedContestForMonitor(null)}
+                    aria-label="Close proctoring monitor"
                     className="p-1.5 rounded-xl text-slate-400 hover:text-foreground hover:bg-surface-subtle"
                   >
                     <X className="h-5 w-5" />

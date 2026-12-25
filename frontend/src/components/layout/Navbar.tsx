@@ -263,6 +263,8 @@ export function Navbar() {
                 <button
                   onClick={() => setUserDropdownOpen(!userDropdownOpen)}
                   className="flex items-center space-x-2.5 p-1.5 pr-3 rounded-full bg-surface border border-surface-border hover:border-slate-500 transition"
+                  aria-label="Account menu"
+                  aria-haspopup="menu"
                   aria-expanded={userDropdownOpen}
                 >
                   <div className="h-7 w-7 rounded-full bg-brand-600 flex items-center justify-center text-xs font-semibold text-white">
@@ -290,7 +292,11 @@ export function Navbar() {
                 </button>
 
                 {userDropdownOpen && (
-                  <div className="absolute right-0 mt-2 w-56 rounded-xl bg-surface border border-surface-border shadow-xl py-2 z-50 animate-in fade-in slide-in-from-top-1">
+                  <div
+                    role="menu"
+                    aria-label="Account navigation"
+                    className="absolute right-0 mt-2 w-56 rounded-xl bg-surface border border-surface-border shadow-xl py-2 z-50 animate-in fade-in slide-in-from-top-1"
+                  >
                     <div className="px-4 py-2 border-b border-surface-border">
                       <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Signed in as</p>
                       <p className="text-sm font-semibold text-foreground truncate">{user.email}</p>

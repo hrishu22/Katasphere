@@ -18,4 +18,12 @@ public interface ProblemRepository extends JpaRepository<Problem, UUID>, JpaSpec
 
     @Query("SELECT UPPER(p.difficulty), COUNT(p) FROM Problem p GROUP BY UPPER(p.difficulty)")
     java.util.List<Object[]> countGroupedByDifficulty();
+
+    /** Batched single-query aggregation of problem counts per company tag slug and difficulty. */
+    @Query("SELECT LOWER(t.slug), UPPER(p.difficulty), COUNT(DISTINCT p.id) FROM Problem p JOIN p.tags t WHERE LOWER(t.slug) IN :slugs GROUP BY LOWER(t.slug), UPPER(p.difficulty)")
+    java.util.List<Object[]> countGroupedByTagSlugAndDifficulty(@Param("slugs") java.util.Collection<String> slugs);
+
+    /** Single-query JOIN FETCH eliminating 1+N lazy tag loads for company problem sets. */
+    @Query("SELECT DISTINCT p FROM Problem p LEFT JOIN FETCH p.tags WHERE p.id IN (SELECT p2.id FROM Problem p2 JOIN p2.tags t WHERE LOWER(t.slug) = LOWER(:slug))")
+    java.util.List<Problem> findByTagSlugWithTags(@Param("slug") String slug);
 }

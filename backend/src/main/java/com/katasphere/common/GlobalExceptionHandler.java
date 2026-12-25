@@ -71,6 +71,51 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 
+    @ExceptionHandler(jakarta.validation.ConstraintViolationException.class)
+    public ResponseEntity<ErrorResponse> handleConstraintViolation(jakarta.validation.ConstraintViolationException ex) {
+        String requestId = UUID.randomUUID().toString();
+        Map<String, String> errors = new HashMap<>();
+        ex.getConstraintViolations().forEach(v ->
+            errors.put(v.getPropertyPath().toString(), v.getMessage())
+        );
+        log.warn("Constraint violation [req={}]: {}", requestId, errors);
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .body(ErrorResponse.validation("The request contains invalid parameters.", errors, requestId));
+    }
+
+    @ExceptionHandler({
+        org.springframework.web.bind.MissingServletRequestParameterException.class,
+        org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class
+    })
+    public ResponseEntity<ErrorResponse> handleBadRequestParams(Exception ex) {
+        String requestId = UUID.randomUUID().toString();
+        log.warn("Invalid request parameter [req={}]: {}", requestId, ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+            .body(ErrorResponse.of("BAD_REQUEST", "Invalid or missing request parameter.", requestId));
+    }
+
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleMethodNotAllowed(org.springframework.web.HttpRequestMethodNotSupportedException ex) {
+        String requestId = UUID.randomUUID().toString();
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+            .body(ErrorResponse.of("METHOD_NOT_ALLOWED", "HTTP method not supported for this endpoint.", requestId));
+    }
+
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<ErrorResponse> handleDataIntegrityViolation(org.springframework.dao.DataIntegrityViolationException ex) {
+        String requestId = UUID.randomUUID().toString();
+        log.warn("Data integrity conflict [req={}]: {}", requestId, ex.getMostSpecificCause().getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+            .body(ErrorResponse.of("CONFLICT", "The requested change conflicts with an existing record.", requestId));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorResponse> handleMaxUploadSize(org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        String requestId = UUID.randomUUID().toString();
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+            .body(ErrorResponse.of("PAYLOAD_TOO_LARGE", "Request payload exceeds the maximum allowed size.", requestId));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleGenericException(Exception ex) {
         // If the client aborted the connection (e.g. browser refresh, tab close, network abort, broken pipe),

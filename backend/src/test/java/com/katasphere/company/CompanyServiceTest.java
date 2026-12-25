@@ -11,10 +11,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.data.jpa.domain.Specification;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -77,8 +75,11 @@ class CompanyServiceTest {
     @Test
     @DisplayName("getAllCompanies returns all 8 tier-1 companies with live counts")
     void testGetAllCompanies() {
-        when(problemRepository.findAll(any(Specification.class)))
-            .thenReturn(List.of(sampleProblem1, sampleProblem2));
+        when(problemRepository.countGroupedByTagSlugAndDifficulty(any()))
+            .thenReturn(List.of(
+                new Object[]{"google", "EASY", 1L},
+                new Object[]{"google", "MEDIUM", 1L}
+            ));
 
         List<CompanySummaryDto> companies = companyService.getAllCompanies();
 
@@ -92,13 +93,16 @@ class CompanyServiceTest {
 
         assertThat(google).isNotNull();
         assertThat(google.name()).isEqualTo("Google");
+        assertThat(google.totalProblems()).isEqualTo(2);
+        assertThat(google.easyCount()).isEqualTo(1);
+        assertThat(google.mediumCount()).isEqualTo(1);
         assertThat(google.isPremium()).isTrue();
     }
 
     @Test
     @DisplayName("getCompanyDetails for non-premium user locks problems beyond preview limit")
     void testGetCompanyDetailsFreeUser() {
-        when(problemRepository.findAll(any(Specification.class)))
+        when(problemRepository.findByTagSlugWithTags("google"))
             .thenReturn(List.of(sampleProblem1, sampleProblem2, sampleProblem3));
 
         CompanyDetailDto details = companyService.getCompanyDetails("google", freeUser);
@@ -118,7 +122,7 @@ class CompanyServiceTest {
     @Test
     @DisplayName("getCompanyDetails for premium user unlocks all problems")
     void testGetCompanyDetailsPremiumUser() {
-        when(problemRepository.findAll(any(Specification.class)))
+        when(problemRepository.findByTagSlugWithTags("google"))
             .thenReturn(List.of(sampleProblem1, sampleProblem2, sampleProblem3));
 
         CompanyDetailDto details = companyService.getCompanyDetails("google", premiumUser);

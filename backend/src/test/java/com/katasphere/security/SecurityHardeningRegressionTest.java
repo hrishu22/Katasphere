@@ -33,6 +33,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -64,6 +65,9 @@ class SecurityHardeningRegressionTest {
 
     @Autowired
     private ContestExecutionService contestExecutionService;
+
+    @Autowired
+    private ContestService contestService;
 
     @Autowired
     private ContestRepository contestRepository;
@@ -397,5 +401,77 @@ class SecurityHardeningRegressionTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"googleAccessToken\":\"fake.access.token\"}"))
             .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void javaTracerBlocksUnicodeEscapeInjectionAndRunsSafely() {
+        String javaCode = """
+            class Solution {
+                public String echo(String s) {
+                    return s;
+                }
+            }
+            """;
+
+        TraceDtos.TraceCodeResponse response = codeExecutionTracer.trace(
+            new TraceDtos.TraceCodeRequest(javaCode, "JAVA", "s = \"\\u0022; System.exit(99); //\"", "echo-test")
+        );
+
+        assertThat(response.tracedFromUserCode()).isTrue();
+        assertThat(response.error()).isNull();
+    }
+
+    @Test
+    void finishExamIsIdempotentAndPreventsPostSubmitTabSwitchMutations() {
+        User admin = new User("Admin R4", "r4.admin@example.com", "pw");
+        admin.setRole("COLLEGE_ADMIN");
+        admin = userRepository.save(admin);
+
+        User student = new User("Student R4", "r4.student@example.com", "pw");
+        student.setRole("COLLEGE_STUDENT");
+        student = userRepository.save(student);
+
+        Contest contest = contestRepository.save(new Contest(
+            "R4 College",
+            "Idempotency Exam",
+            "r4-idempotency-exam",
+            "Desc",
+            "PASS123",
+            Instant.now().minusSeconds(60),
+            Instant.now().plusSeconds(3600),
+            60,
+            "POINTS",
+            true,
+            3,
+            true,
+            admin
+        ));
+        contestParticipantRepository.save(new ContestParticipant(contest, student));
+
+        var firstFinish = contestService.finishExam(contest.getSlug(), student);
+        assertThat(firstFinish.status()).isEqualTo("SUBMITTED");
+        assertThat(firstFinish.submittedAt()).isNotNull();
+
+        // Calling finishExam again must preserve original submittedAt timestamp
+        var secondFinish = contestService.finishExam(contest.getSlug(), student);
+        assertThat(secondFinish.submittedAt()).isEqualTo(firstFinish.submittedAt());
+
+        // Recording a tab switch after SUBMITTED must not mutate tabSwitchCount
+        var afterTab = contestService.recordTabSwitch(contest.getSlug(), student);
+        assertThat(afterTab.tabSwitchCount()).isEqualTo(firstFinish.tabSwitchCount());
+        assertThat(afterTab.status()).isEqualTo("SUBMITTED");
+    }
+
+    @Test
+    void globalExceptionHandlerAndBatchedCompaniesEndpointWorkCleanly() throws Exception {
+        // Unsupported HTTP method must return structured 405 instead of 500
+        mockMvc.perform(delete("/api/v1/health"))
+            .andExpect(status().isMethodNotAllowed())
+            .andExpect(jsonPath("$.type").value("METHOD_NOT_ALLOWED"));
+
+        // Batched CompanyService single-query catalog endpoint returns all 8 companies cleanly
+        mockMvc.perform(get("/api/v1/companies"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.length()").value(8));
     }
 }

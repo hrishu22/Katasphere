@@ -3,6 +3,7 @@ package com.katasphere.auth;
 import com.katasphere.user.UserRepository;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -120,9 +121,12 @@ public class OtpService {
         String purpose = normalizePurpose(rawPurpose);
         String otp = rawOtp.trim();
 
-        EmailOtp record = emailOtpRepository
-            .findTopByEmailIgnoreCaseAndPurposeOrderByCreatedAtDesc(normalizedEmail, purpose)
-            .orElseThrow(() -> new IllegalArgumentException("No verification OTP found for this email. Please request a new OTP."));
+        // Acquire pessimistic write lock on latest OTP row so concurrent requests cannot bypass maxAttempts or replay an OTP
+        var locked = emailOtpRepository.findLatestForUpdate(normalizedEmail, purpose, PageRequest.of(0, 1));
+        if (locked.isEmpty()) {
+            throw new IllegalArgumentException("No verification OTP found for this email. Please request a new OTP.");
+        }
+        EmailOtp record = locked.get(0);
 
         if (record.isVerified()) {
             throw new IllegalArgumentException("This OTP has already been used. Please request a new OTP.");

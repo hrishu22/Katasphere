@@ -57,6 +57,15 @@ export function ProblemHintsModal({
     }
   }, [language]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   const hintsData = getProblemHints(problemSlug, problemTitle, tags, activeLang);
   const hints = hintsData.hints;
 
@@ -90,7 +99,12 @@ export function ProblemHintsModal({
     LANGUAGES.find((l) => l.id === activeLang)?.name || "Java 21";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in select-none">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Progressive hints for ${problemTitle}`}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in select-none"
+    >
       <div className="relative w-full max-w-2xl rounded-2xl bg-surface border border-surface-border shadow-2xl overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-surface-border bg-surface-subtle shrink-0">

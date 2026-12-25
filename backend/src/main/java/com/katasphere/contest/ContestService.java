@@ -444,8 +444,13 @@ public class ContestService {
             .orElseThrow(() -> new IllegalArgumentException("Contest not found"));
 
         ContestParticipant participant = contestParticipantRepository
-            .findByContestAndUser(contest, student)
+            .findByContestAndUserForUpdate(contest, student)
             .orElseThrow(() -> new IllegalStateException("Student is not registered in this contest"));
+
+        // Do not mutate proctoring state after examination is already finalized
+        if ("SUBMITTED".equalsIgnoreCase(participant.getStatus())) {
+            return ContestParticipantDto.fromEntity(participant);
+        }
 
         participant.setTabSwitchCount(participant.getTabSwitchCount() + 1);
         participant.setUpdatedAt(Instant.now());
@@ -465,8 +470,13 @@ public class ContestService {
             .orElseThrow(() -> new IllegalArgumentException("Contest not found"));
 
         ContestParticipant participant = contestParticipantRepository
-            .findByContestAndUser(contest, student)
+            .findByContestAndUserForUpdate(contest, student)
             .orElseThrow(() -> new IllegalStateException("Student is not registered in this contest"));
+
+        // Idempotent: once SUBMITTED, preserve original submittedAt timestamp without mutation
+        if ("SUBMITTED".equalsIgnoreCase(participant.getStatus())) {
+            return ContestParticipantDto.fromEntity(participant);
+        }
 
         participant.setStatus("SUBMITTED");
         participant.setSubmittedAt(Instant.now());

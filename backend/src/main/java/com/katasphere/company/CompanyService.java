@@ -5,9 +5,7 @@ import com.katasphere.problem.Problem;
 import com.katasphere.problem.ProblemRepository;
 import com.katasphere.tag.Tag;
 import com.katasphere.user.User;
-import jakarta.persistence.criteria.Join;
 import org.springframework.cache.annotation.Cacheable;
-import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,6 +27,20 @@ public class CompanyService {
         new CompanyMeta("Netflix", "netflix", "#E50914", "Netflix prioritizes high-performance algorithms, system thinking, and deep computer science fundamentals.", "Technical Screen + 2 High-Bar Rounds")
     );
 
+    private static final List<String> KNOWN_COMPANY_SLUGS = KNOWN_COMPANIES.stream()
+        .map(CompanyMeta::slug)
+        .toList();
+
+    private static final Map<String, CompanyMeta> COMPANY_BY_SLUG = buildCompanyMap();
+
+    private static Map<String, CompanyMeta> buildCompanyMap() {
+        Map<String, CompanyMeta> map = new HashMap<>();
+        for (CompanyMeta m : KNOWN_COMPANIES) {
+            map.put(m.slug().toLowerCase(Locale.ROOT), m);
+        }
+        return Collections.unmodifiableMap(map);
+    }
+
     public CompanyService(ProblemRepository problemRepository) {
         this.problemRepository = problemRepository;
     }
@@ -36,22 +48,33 @@ public class CompanyService {
     @Cacheable(cacheNames = CacheConfig.COMPANY_CATALOG, key = "'all'")
     @Transactional(readOnly = true)
     public List<CompanySummaryDto> getAllCompanies() {
-        List<CompanySummaryDto> result = new ArrayList<>();
+        // Single batched GROUP BY query replaces 8 sequential queries + 24 stream passes
+        Map<String, int[]> countsBySlug = new HashMap<>(KNOWN_COMPANIES.size() * 2);
+        for (Object[] row : problemRepository.countGroupedByTagSlugAndDifficulty(KNOWN_COMPANY_SLUGS)) {
+            if (row == null || row.length < 3 || row[0] == null) continue;
+            String slug = row[0].toString().toLowerCase(Locale.ROOT);
+            String diff = row[1] != null ? row[1].toString().toUpperCase(Locale.ROOT) : "";
+            int cnt = ((Number) row[2]).intValue();
+            int[] buckets = countsBySlug.computeIfAbsent(slug, k -> new int[3]); // [easy, medium, hard]
+            switch (diff) {
+                case "EASY" -> buckets[0] += cnt;
+                case "MEDIUM" -> buckets[1] += cnt;
+                case "HARD" -> buckets[2] += cnt;
+                default -> {}
+            }
+        }
 
+        List<CompanySummaryDto> result = new ArrayList<>(KNOWN_COMPANIES.size());
         for (CompanyMeta meta : KNOWN_COMPANIES) {
-            List<Problem> problems = findProblemsByCompanySlug(meta.slug());
-            int total = problems.size();
-            int easy = (int) problems.stream().filter(p -> "EASY".equalsIgnoreCase(p.getDifficulty())).count();
-            int medium = (int) problems.stream().filter(p -> "MEDIUM".equalsIgnoreCase(p.getDifficulty())).count();
-            int hard = (int) problems.stream().filter(p -> "HARD".equalsIgnoreCase(p.getDifficulty())).count();
-
+            int[] b = countsBySlug.getOrDefault(meta.slug(), new int[3]);
+            int easy = b[0], medium = b[1], hard = b[2];
             result.add(new CompanySummaryDto(
                 meta.name(),
                 meta.slug(),
                 meta.accentColor(),
                 meta.description(),
                 meta.interviewRounds(),
-                total,
+                easy + medium + hard,
                 easy,
                 medium,
                 hard,
@@ -62,18 +85,30 @@ public class CompanyService {
         return result;
     }
 
+    @Cacheable(
+        cacheNames = CacheConfig.COMPANY_CATALOG,
+        key = "'detail:' + (#slug != null ? #slug.toLowerCase() : '') + ':' + (#user != null && (#user.premium || 'PREMIUM'.equalsIgnoreCase(#user.role)))"
+    )
     @Transactional(readOnly = true)
     public CompanyDetailDto getCompanyDetails(String slug, User user) {
-        CompanyMeta meta = KNOWN_COMPANIES.stream()
-            .filter(c -> c.slug().equalsIgnoreCase(slug))
-            .findFirst()
-            .orElseThrow(() -> new IllegalArgumentException("Company not found with slug: " + slug));
+        String key = slug != null ? slug.trim().toLowerCase(Locale.ROOT) : "";
+        CompanyMeta meta = COMPANY_BY_SLUG.get(key);
+        if (meta == null) {
+            throw new IllegalArgumentException("Company not found with slug: " + slug);
+        }
 
-        List<Problem> problems = findProblemsByCompanySlug(meta.slug());
-        int total = problems.size();
-        int easy = (int) problems.stream().filter(p -> "EASY".equalsIgnoreCase(p.getDifficulty())).count();
-        int medium = (int) problems.stream().filter(p -> "MEDIUM".equalsIgnoreCase(p.getDifficulty())).count();
-        int hard = (int) problems.stream().filter(p -> "HARD".equalsIgnoreCase(p.getDifficulty())).count();
+        // Single JOIN FETCH query eliminates 1+N lazy tag loads
+        List<Problem> problems = problemRepository.findByTagSlugWithTags(meta.slug());
+        int easy = 0, medium = 0, hard = 0;
+        for (Problem p : problems) {
+            String d = p.getDifficulty() != null ? p.getDifficulty().toUpperCase(Locale.ROOT) : "";
+            switch (d) {
+                case "EASY" -> easy++;
+                case "MEDIUM" -> medium++;
+                case "HARD" -> hard++;
+                default -> {}
+            }
+        }
 
         CompanySummaryDto summary = new CompanySummaryDto(
             meta.name(),
@@ -81,7 +116,7 @@ public class CompanyService {
             meta.accentColor(),
             meta.description(),
             meta.interviewRounds(),
-            total,
+            problems.size(),
             easy,
             medium,
             hard,
@@ -91,11 +126,10 @@ public class CompanyService {
         boolean isUserPremium = user != null &&
             (user.isPremium() || "PREMIUM".equalsIgnoreCase(user.getRole()));
 
-        List<CompanyProblemDto> problemDtos = new ArrayList<>();
+        List<CompanyProblemDto> problemDtos = new ArrayList<>(problems.size());
         int previewUnlockedCount = 2; // Allow free users to preview first 2 questions
 
         int index = 0;
-        // Deterministic frequency scores based on problem slug hash for realistic interview percentages
         for (Problem problem : problems) {
             index++;
             boolean isLocked = !isUserPremium && index > previewUnlockedCount;
@@ -122,15 +156,6 @@ public class CompanyService {
         }
 
         return new CompanyDetailDto(summary, isUserPremium, problemDtos);
-    }
-
-    private List<Problem> findProblemsByCompanySlug(String companySlug) {
-        Specification<Problem> spec = (root, query, cb) -> {
-            query.distinct(true);
-            Join<Problem, Tag> tagJoin = root.join("tags");
-            return cb.equal(cb.lower(tagJoin.get("slug")), companySlug.toLowerCase());
-        };
-        return problemRepository.findAll(spec);
     }
 
     private record CompanyMeta(

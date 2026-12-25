@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { apiClient, ApiError, invalidateApiCache } from "@/lib/api-client";
 import { getSupabaseClient } from "@/lib/supabase";
 
@@ -401,27 +401,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return updatedUser;
   };
 
+  const contextValue = useMemo(
+    () => ({
+      user,
+      isLoading,
+      canUseStudentMode,
+      isStudentMode,
+      setStudentMode,
+      toggleStudentMode,
+      login,
+      sendOtp,
+      loginWithOtp,
+      loginWithGoogle,
+      completeGoogleAuth,
+      register,
+      logout,
+      refreshUser,
+      upgradeToPremium,
+      togglePremium,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [user, isLoading, canUseStudentMode, isStudentMode, setStudentMode, toggleStudentMode, refreshUser]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isLoading,
-        canUseStudentMode,
-        isStudentMode,
-        setStudentMode,
-        toggleStudentMode,
-        login,
-        sendOtp,
-        loginWithOtp,
-        loginWithGoogle,
-        completeGoogleAuth,
-        register,
-        logout,
-        refreshUser,
-        upgradeToPremium,
-        togglePremium,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

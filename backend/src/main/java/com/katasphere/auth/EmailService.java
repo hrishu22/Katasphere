@@ -6,6 +6,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -27,6 +29,7 @@ public class EmailService {
 
     private final JavaMailSender mailSender;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
     private final HttpClient httpClient;
 
     @Value("${spring.mail.username:}")
@@ -41,9 +44,14 @@ public class EmailService {
     @Value("${katasphere.mail.resend-api-key:}")
     private String resendApiKey;
 
-    public EmailService(ObjectProvider<JavaMailSender> mailSenderProvider, ObjectMapper objectMapper) {
+    public EmailService(
+        ObjectProvider<JavaMailSender> mailSenderProvider,
+        ObjectMapper objectMapper,
+        Environment environment
+    ) {
         this.mailSender = mailSenderProvider.getIfAvailable();
         this.objectMapper = objectMapper;
+        this.environment = environment;
         this.httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(6))
             .build();
@@ -90,19 +98,18 @@ public class EmailService {
         }
 
         // 3. Fallback when SMTP/Resend credentials are not configured yet
-        log.warn("=================================================================");
-        log.warn("[KATASPHERE EMAIL OTP - MAIL PROVIDER NOT CONFIGURED]");
-        log.warn("Recipient : {}", recipientEmail);
-        log.warn("Purpose   : {}", purpose);
-        log.warn("OTP Code  : {}", otp);
-        log.warn("Expires   : {} minutes", expiresMinutes);
-        log.warn("Configure MAIL_USERNAME & MAIL_PASSWORD (or RESEND_API_KEY) to send live emails.");
-        log.warn("=================================================================");
+        // Never print plaintext OTP codes into production logs!
+        if (environment.acceptsProfiles(Profiles.of("local", "test"))) {
+            log.warn("[LOCAL/TEST EMAIL OTP PREVIEW] recipient={} purpose={} otp={} expires={}m",
+                recipientEmail, purpose, otp, expiresMinutes);
+        } else {
+            log.error("OTP email delivery failed for purpose={} because no external mail provider succeeded.", purpose);
+        }
 
         return new DeliveryResult(
             "DEV_PREVIEW",
             false,
-            "SMTP/Resend email credentials are not configured on the server yet. Use the verification code below (or configure MAIL_USERNAME/MAIL_PASSWORD for real inbox delivery)."
+            "Email delivery provider is not configured on this server."
         );
     }
 
@@ -130,7 +137,7 @@ public class EmailService {
         if (response.statusCode() >= 200 && response.statusCode() < 300) {
             return true;
         }
-        log.warn("Resend API returned HTTP {}: {}", response.statusCode(), response.body());
+        log.warn("Resend API email delivery rejected with HTTP {}", response.statusCode());
         return false;
     }
 

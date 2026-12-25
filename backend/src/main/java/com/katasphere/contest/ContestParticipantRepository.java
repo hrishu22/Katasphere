@@ -19,6 +19,10 @@ public interface ContestParticipantRepository extends JpaRepository<ContestParti
     @Query("SELECT cp FROM ContestParticipant cp JOIN FETCH cp.user WHERE cp.id = :id")
     Optional<ContestParticipant> findByIdForUpdate(@Param("id") UUID id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT cp FROM ContestParticipant cp JOIN FETCH cp.user WHERE cp.contest = :contest AND cp.user = :user")
+    Optional<ContestParticipant> findByContestAndUserForUpdate(@Param("contest") Contest contest, @Param("user") User user);
+
     Optional<ContestParticipant> findByContestAndUser(Contest contest, User user);
 
     boolean existsByContestAndUser(Contest contest, User user);

@@ -37,7 +37,8 @@ public class ProblemAdminService {
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_LIST, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_DETAIL, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_STATS, allEntries = true),
-        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true)
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true),
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.COMPANY_CATALOG, allEntries = true)
     })
     public ProblemDetailDto createOrUpdateProblem(CreateProblemRequest request) {
         String slug = (request.slug() != null && !request.slug().isBlank())
@@ -125,7 +126,8 @@ public class ProblemAdminService {
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_LIST, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_DETAIL, allEntries = true),
         @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.PROBLEM_STATS, allEntries = true),
-        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true)
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.TAGS, allEntries = true),
+        @org.springframework.cache.annotation.CacheEvict(cacheNames = com.katasphere.config.CacheConfig.COMPANY_CATALOG, allEntries = true)
     })
     public List<ProblemDetailDto> importProblemsBatch(List<CreateProblemRequest> requests) {
         List<ProblemDetailDto> results = new ArrayList<>();
